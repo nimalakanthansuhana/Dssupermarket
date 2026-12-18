@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DS SUPER MARKET - Secure Login & Management</title>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+<style>
+*{box-sizing:border-box}
+body{font-family:Arial,sans-serif;background:#f1f3f6;margin:0;color:#222}
+header{background:#123c69;color:white;text-align:center;padding:18px}
+header h2{margin:0}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;background:white;padding:8px;position:sticky;top:0;z-index:5}
+nav button{padding:12px 3px;border:0;border-radius:6px;background:#dce6f1;font-weight:bold;font-size:12px;cursor:pointer}
+nav button.active{background:#123c69;color:white}
+.container{padding:12px;max-width:1200px;margin:auto}
+.section{display:none}
+.section.active{display:block}
+.card{background:white;padding:15px;border-radius:9px;margin-bottom:14px;box-shadow:0 2px 6px #0001}
+h3{color:#123c69;margin-top:0}
+input,select{width:100%;padding:11px;margin:6px 0 12px;border:1px solid #bbb;border-radius:5px;font-size:15px}
+input.otp-input{letter-spacing:8px;text-align:center;font-size:20px;font-weight:bold}
+button.action{background:#147d45;color:white;border:0;padding:11px 15px;border-radius:5px;margin:4px 0;cursor:pointer;font-weight:bold}
+button.blue{background:#1769aa}
+button.red{background:#c62828}
+button.link{background:transparent;color:#123c69;text-decoration:underline;border:0;padding:6px;cursor:pointer;width:100%;font-size:13px}
+button:disabled{opacity:.5;cursor:not-allowed}
+table{width:100%;border-collapse:collapse;background:white;min-width:750px}
+th,td{border:1px solid #ddd;padding:8px;text-align:left;font-size:13px}
+th{background:#123c69;color:white}
+.tablewrap{overflow-x:auto}
+.summary{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}
+.stat{background:#eaf1f8;padding:13px;border-radius:7px}
+.stat strong{display:block;font-size:19px;color:#123c69;margin-top:6px}
+.status{font-size:13px;color:#555;margin:8px 0;white-space:pre-wrap}
+.status.ok{color:#147d45;font-weight:bold}
+.status.err{color:#c62828;font-weight:bold}
+.badge{background:#eaf1f8;color:#123c69;padding:8px 10px;border-radius:6px;font-size:13px;margin:8px 0;word-break:break-all}
+.total{font-size:22px;font-weight:bold;color:#147d45}
+.periods{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-bottom:12px}
+.periods button{padding:10px 2px;border:0;border-radius:5px;background:#ddd;font-weight:bold;cursor:pointer}
+.periods button.active{background:#123c69;color:white}
+.low{color:#c62828;font-weight:bold}
+.good{color:#147d45;font-weight:bold}
+.scanner-overlay{display:none;position:fixed;inset:0;background:#000e;z-index:9999;padding:16px;overflow:auto}
+.scanner-panel{background:white;padding:15px;border-radius:10px;max-width:500px;margin:25px auto;text-align:center}
+#scannerReader{width:100%;max-width:100%;min-height:260px;background:#111;border-radius:6px;overflow:hidden}
+#scannerReader video{width:100%!important;max-height:60vh;object-fit:cover;border-radius:6px}
+#scannerReader canvas{max-width:100%}
+.login-step{display:none}
+.login-step.active{display:block}
+@media(min-width:700px){.summary{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:380px){
+ nav button{font-size:10px;padding:10px 2px}
+ .periods button{font-size:11px}
+}
+</style>
+</head>
+
+<body>
+
+<!-- LOGIN SCREEN (Firebase Auth + Role Check + Optional OTP Verification) -->
+<div id="loginScreen" style="position:fixed;inset:0;z-index:10000;background:#f1f3f6;display:flex;align-items:center;justify-content:center;padding:18px;overflow:auto">
+  <div class="card" style="width:100%;max-width:400px">
+    <h2 style="color:#123c69;text-align:center;margin-bottom:4px">DS SUPER MARKET</h2>
+    <h3 style="text-align:center;font-weight:normal;font-size:15px;margin-bottom:16px">Secure Login</h3>
+
+    <!-- Step 1: Username & Password -->
+    <div id="loginStepCredentials" class="login-step active">
+      <label for="loginUsername">Username</label>
+      <input id="loginUsername" autocomplete="username" placeholder="admin or billing">
+      <label for="loginPassword">Password</label>
+      <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Enter password">
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:2px 0 12px;cursor:pointer">
+        <input id="enableOtpCheck" type="checkbox" style="width:auto;margin:0" checked>
+        Require 6-digit OTP verification step
+      </label>
+      <button class="action" id="loginBtn" style="width:100%" onclick="loginUser()">LOGIN</button>
+      <p id="loginStatus" class="status"></p>
+    </div>
+
+    <!-- Step 2: 6-digit OTP Verification -->
+    <div id="loginStepOtp" class="login-step">
+      <div class="badge" id="otpSentTo"></div>
+      <label for="otpInput">6-Digit OTP Code</label>
+      <input id="otpInput" class="otp-input" type="text" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code">
+      <button class="action blue" id="verifyOtpBtn" style="width:100%" onclick="verifyOtpAndEnter()">VERIFY &amp; ENTER</button>
+      <button class="link" id="resendOtpBtn" type="button" onclick="issueOtp()" disabled>Resend OTP</button>
+      <button class="link" type="button" onclick="cancelOtpLogin()">Back to Login</button>
+      <p id="otpStatus" class="status"></p>
+    </div>
+  </div>
+</div>
+
+<header>
+<h2>DS SUPER MARKET</h2>
+<p>Management System</p>
+<p id="connectionStatus">Please login</p>
+<button id="logoutBtn" class="action red" style="display:none" onclick="logoutUser()">LOG OUT</button>
+</header>
+
+<nav>
+<button id="btnAdd" class="active" onclick="showSection('add')">ADD PRODUCTS</button>
+<button id="btnStock" onclick="showSection('stock')">STOCK REPORT</button>
+<button id="btnBill" onclick="showSection('billing')">BILLING</button>
+<button id="btnSales" onclick="showSection('salesReport')">SALES REPORT</button>
+</nav>
+
+<div class="container">
+
+<section id="add" class="section active">
+<div class="card">
+<h3>ADD NEW PRODUCT</h3>
+
+<label>Product Name</label>
+<input id="pName" placeholder="Product Name">
+
+<label>Product Code</label>
+<input id="pCode" placeholder="Product Code">
+
+<label>Description</label>
+<input id="pDescription" placeholder="Description">
+
+<label>Barcode</label>
+<input id="pBarcode" placeholder="Barcode">
+<button class="action blue" type="button" onclick="startScanner('add')">SCAN BARCODE WITH PHONE</button>
+
+<label>Purchase Price</label>
+<input id="pPurchase" type="number" min="0" step="any" placeholder="Purchase Price">
+
+<label>Selling Price</label>
+<input id="pPrice" type="number" min="0" step="any" placeholder="Selling Price">
+
+<label>Expiry Date</label>
+<input id="pExpiry" type="date">
+
+<label>Location</label>
+<input id="pLocation" placeholder="Shelf / Location">
+
+<label>Stock Quantity</label>
+<input id="pStock" type="number" min="0" step="1" placeholder="Stock Quantity">
+
+<label>Low Stock Alert Limit</label>
+<input id="pLimit" type="number" min="0" step="1" value="10">
+
+<button class="action" id="saveProductBtn" onclick="addProduct()">SAVE PRODUCT</button>
+<div id="addStatus" class="status"></div>
+</div>
+</section>
+
+<section id="stock" class="section">
+<div class="card">
+<h3>STOCK REPORT</h3>
+<div id="stockSummary" class="summary"></div>
+<p id="stockStatus" class="status">Loading...</p>
+<button class="action blue" onclick="downloadStockExcel()">DOWNLOAD STOCK EXCEL</button>
+<div class="tablewrap">
+<table>
+<thead><tr>
+<th>Product</th><th>Code</th><th>Description</th><th>Barcode</th>
+<th>Purchase Price</th><th>Selling Price</th><th>Expiry</th>
+<th>Location</th><th>Stock</th><th>Stock Value</th><th>Status</th>
+</tr></thead>
+<tbody id="stockTable"></tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section id="billing" class="section">
+<div class="card">
+<h3>NEW BILL</h3>
+<button class="action blue" type="button" onclick="startScanner('billing')">SCAN PRODUCT BARCODE</button>
+
+<label>Select Product</label>
+<select id="billProduct" onchange="selectBillProduct()">
+<option value="">Select Product</option>
+</select>
+
+<p>Available Stock: <strong id="availableStock">0</strong></p>
+<label>Description</label>
+<input id="billDescription" readonly>
+<label>Quantity</label>
+<input id="billQty" type="number" min="1" step="1" value="1" oninput="calculateItemTotal()">
+<label>Selling Price</label>
+<input id="billPrice" type="number" min="0" step="any" oninput="calculateItemTotal()">
+<p>Total Price: <strong id="itemTotal">0.00</strong></p>
+<button class="action" onclick="addToBill()">ADD TO BILL</button>
+</div>
+
+<div class="card">
+<h3>BILL ITEMS</h3>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Product</th><th>Description</th><th>Qty</th><th>Price</th><th>Total</th><th>Remove</th></tr></thead>
+<tbody id="billTable"></tbody>
+</table>
+</div>
+<p class="total">GRAND TOTAL: <span id="grandTotal">0.00</span></p>
+<button class="action" id="confirmSaleBtn" onclick="confirmSale()">CONFIRM SALE</button>
+<button class="action blue" onclick="printBill()">PRINT BILL</button>
+<button class="action red" onclick="clearBill()">CLEAR BILL</button>
+<p id="billStatus" class="status"></p>
+</div>
+</section>
+
+<section id="salesReport" class="section">
+<div class="card">
+<h3>SALES REPORT</h3>
+<div class="periods">
+<button id="periodToday" class="active" onclick="setPeriod('today')">TODAY</button>
+<button id="periodWeek" onclick="setPeriod('week')">WEEK</button>
+<button id="periodMonth" onclick="setPeriod('month')">MONTH</button>
+<button id="periodYear" onclick="setPeriod('year')">YEAR</button>
+</div>
+<p id="salesPeriodLabel" class="status"></p>
+<div class="summary">
+<div class="stat">Selling Total<strong id="reportSelling">0.00</strong></div>
+<div class="stat">Purchase Cost<strong id="reportPurchase">0.00</strong></div>
+<div class="stat">Profit<strong id="reportProfit">0.00</strong></div>
+<div class="stat">Bill Count<strong id="reportBills">0</strong></div>
+<div class="stat">Items Sold<strong id="reportItems">0</strong></div>
+</div>
+<p id="salesStatus" class="status"></p>
+<button class="action blue" onclick="downloadSalesExcel()">DOWNLOAD SALES EXCEL</button>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Date</th><th>Bill ID</th><th>Selling Total</th><th>Purchase Cost</th><th>Profit</th><th>Items</th></tr></thead>
+<tbody id="salesTable"></tbody>
+</table>
+</div>
+</div>
+</section>
+</div>
+
+<!-- PHONE CAMERA BARCODE SCANNER -->
+<div id="scannerBox" class="scanner-overlay">
+  <div class="scanner-panel">
+    <h3>SCAN BARCODE</h3>
+    <div id="scannerReader"></div>
+    <p id="scannerStatus" class="status">Starting camera...</p>
+    <button class="action red" type="button" onclick="stopScanner()">CLOSE CAMERA</button>
+  </div>
+</div>
+
+<script>
+const firebaseConfig = {
+ apiKey:"AIzaSyCAXwCdj20xj8PKlGp9tNyKVRxex2-vNyU",
+ authDomain:"ds-super-market.firebaseapp.com",
+ projectId:"ds-super-market",
+ storageBucket:"ds-super-market.firebasestorage.app",
+ messagingSenderId:"53124257961",
+ appId:"1:53124257961:web:aeb1ce55d9c1655eed71b8",
+ measurementId:"G-S8XQM3BYY3"
+};
+
+let db = null;
+let currentUser = null;
+let currentRole = null;
+let pendingUser = null;
+let pendingRole = null;
+let generatedOtp = "";
+let otpExpiresAt = 0;
+let otpCooldownTimer = null;
+
+let unsubscribeProducts = null;
+let unsubscribeSales = null;
+let products = [];
+let sales = [];
+let cart = [];
+let currentPeriod = "today";
+let productsLoaded = false;
+let salesLoaded = false;
+let savingSale = false;
+
+function money(n){return (Number(n)||0).toFixed(2);}
+
+function escapeHTML(value){
+ return String(value??"").replace(/[&<>"']/g,function(c){
+  return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+ });
+}
+
+function getField(data,names,defaultValue){
+ for(const name of names){
+  if(data[name]!==undefined && data[name]!==null && data[name]!=="") return data[name];
+ }
+ return defaultValue;
+}
+
+function makeProduct(id,x){
+ return {
+  id:id,
+  name:String(getField(x,["Name","name","n"],"Unnamed")),
+  code:String(getField(x,["Code","code"],"")),
+  description:String(getField(x,["Description","description"],"")),
+  barcode:String(getField(x,["Barcode","barcode"],"")),
+  purchase:Number(getField(x,["PurchasePrice","purchasePrice","purchase_price"],0))||0,
+  price:Number(getField(x,["Price","price","SellingPrice","sellingPrice"],0))||0,
+  expiry:String(getField(x,["ExpiryDate","expiryDate","expiry"],"")),
+  location:String(getField(x,["Location","location"],"")),
+  stock:Number(getField(x,["Stock","stock","Quantity","quantity","OpeningStock","openingStock","s"],0))||0,
+  limit:Number(getField(x,["LowStockLimit","lowStockLimit","low_stock_limit"],10))||0
+ };
+}
+
+function showSection(section){
+ if(currentRole === "billing" && section !== "billing") return;
+ document.querySelectorAll(".section").forEach(x=>x.classList.remove("active"));
+ document.querySelectorAll("nav button").forEach(x=>x.classList.remove("active"));
+ const target=document.getElementById(section);
+ if(!target)return;
+ target.classList.add("active");
+ const ids={add:"btnAdd",stock:"btnStock",billing:"btnBill",salesReport:"btnSales"};
+ document.getElementById(ids[section]).classList.add("active");
+ if(section==="stock")loadStockReport();
+ if(section==="salesReport")loadSalesReport();
+}
+
+async function addProduct(){
+ if(currentRole !== "admin"){alert("Admin access only.");return;}
+ if(!db){alert("Database is not connected. Check internet.");return;}
+ const name=document.getElementById("pName").value.trim();
+ const purchaseInput=document.getElementById("pPurchase").value;
+ const priceInput=document.getElementById("pPrice").value;
+ const stockInput=document.getElementById("pStock").value;
+ const limitInput=document.getElementById("pLimit").value;
+ if(!name){alert("Enter Product Name");return;}
+ if(purchaseInput===""||priceInput===""||stockInput===""){
+  alert("Enter Purchase Price, Selling Price and Stock Quantity");return;
+ }
+ const purchase=Number(purchaseInput),price=Number(priceInput),stock=Number(stockInput),limit=Number(limitInput);
+ if(!Number.isFinite(purchase)||purchase<0||!Number.isFinite(price)||price<0||
+    !Number.isInteger(stock)||stock<0||!Number.isInteger(limit)||limit<0){
+  alert("Enter valid numbers. Stock and alert limit must be whole numbers.");return;
+ }
+ const code=document.getElementById("pCode").value.trim();
+ const barcode=document.getElementById("pBarcode").value.trim();
+ const data={
+  Name:name,Code:code,
+  Description:document.getElementById("pDescription").value.trim(),
+  Barcode:barcode,
+  PurchasePrice:purchase,Price:price,
+  ExpiryDate:document.getElementById("pExpiry").value,
+  Location:document.getElementById("pLocation").value.trim(),
+  LowStockLimit:limit,
+  updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+ };
+ const btn=document.getElementById("saveProductBtn");
+ btn.disabled=true;
+ document.getElementById("addStatus").textContent="Checking existing products...";
+ try{
+  const snapshot=await db.collection("products").get();
+  const normalizedName=name.toLocaleLowerCase().trim();
+  const normalizedBarcode=barcode.replace(/\s+/g,"").toLowerCase();
+  const normalizedCode=code.toLowerCase().trim();
+  let existing=null;
+  if(normalizedBarcode){
+   existing=snapshot.docs.find(doc=>String(getField(doc.data(),["Barcode","barcode"],"")).replace(/\s+/g,"").toLowerCase()===normalizedBarcode);
+  }
+  if(!existing && normalizedCode){
+   existing=snapshot.docs.find(doc=>String(getField(doc.data(),["Code","code"],"")).toLowerCase().trim()===normalizedCode);
+  }
+  if(!existing){
+   existing=snapshot.docs.find(doc=>String(getField(doc.data(),["Name","name","n"],"")).toLocaleLowerCase().trim()===normalizedName);
+  }
+  if(existing){
+   const old=makeProduct(existing.id,existing.data());
+   await db.collection("products").doc(existing.id).update({...data,Stock:old.stock+stock,createdAt:existing.data().createdAt||firebase.firestore.FieldValue.serverTimestamp()});
+   document.getElementById("addStatus").textContent="Existing product found. Stock added: "+old.stock+" + "+stock+" = "+(old.stock+stock);
+  }else{
+   await db.collection("products").add({...data,Stock:stock,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+   document.getElementById("addStatus").textContent="New product saved successfully!";
+  }
+  ["pName","pCode","pDescription","pBarcode","pPurchase","pPrice","pExpiry","pLocation","pStock"].forEach(id=>document.getElementById(id).value="");
+  document.getElementById("pLimit").value=10;
+ }catch(e){
+  document.getElementById("addStatus").textContent="Error: "+e.message;
+ }finally{btn.disabled=false;}
+}
+
+function loadStockReport(){
+ if(currentRole !== "admin") return;
+ if(!productsLoaded){document.getElementById("stockStatus").textContent="Waiting for products...";return;}
+ let totalStock=0,purchaseValue=0,low=0;
+ products.forEach(p=>{totalStock+=p.stock;purchaseValue+=p.stock*p.purchase;if(p.stock<=p.limit)low++;});
+ document.getElementById("stockSummary").innerHTML=`
+ <div class="stat">Total Products<strong>${products.length}</strong></div>
+ <div class="stat">Total Stock Items<strong>${totalStock}</strong></div>
+ <div class="stat">Purchase Value<strong>${money(purchaseValue)}</strong></div>
+ <div class="stat">Low Stock Products<strong>${low}</strong></div>`;
+ document.getElementById("stockStatus").textContent=products.length+" products loaded.";
+ document.getElementById("stockTable").innerHTML=products.map(p=>`
+ <tr><td>${escapeHTML(p.name)}</td><td>${escapeHTML(p.code)}</td>
+ <td>${escapeHTML(p.description)}</td><td>${escapeHTML(p.barcode)}</td>
+ <td>${money(p.purchase)}</td><td>${money(p.price)}</td>
+ <td>${escapeHTML(p.expiry)}</td><td>${escapeHTML(p.location)}</td>
+ <td>${p.stock}</td><td>${money(p.stock*p.purchase)}</td>
+ <td class="${p.stock<=p.limit?"low":"good"}">${p.stock<=p.limit?"LOW STOCK":"OK"}</td></tr>`).join("");
+ if(!products.length)document.getElementById("stockTable").innerHTML='<tr><td colspan="11">No products found.</td></tr>';
+}
+
+function loadBillProducts(){
+ const select=document.getElementById("billProduct"),old=select.value;
+ select.innerHTML='<option value="">Select Product</option>';
+ products.forEach(p=>{const option=document.createElement("option");option.value=p.id;option.textContent=p.name+" (Stock: "+p.stock+")";select.appendChild(option);});
+ if(products.some(p=>p.id===old)){select.value=old;selectBillProduct();}
+}
+
+function selectBillProduct(){
+ const id=document.getElementById("billProduct").value,p=products.find(x=>x.id===id);
+ document.getElementById("availableStock").textContent=p?p.stock:0;
+ document.getElementById("billDescription").value=p?p.description:"";
+ document.getElementById("billPrice").value=p?p.price:"";
+ calculateItemTotal();
+}
+
+function calculateItemTotal(){
+ const qty=Number(document.getElementById("billQty").value)||0;
+ const price=Number(document.getElementById("billPrice").value)||0;
+ document.getElementById("itemTotal").textContent=money(qty*price);
+}
+
+function addToBill(){
+ const id=document.getElementById("billProduct").value,p=products.find(x=>x.id===id);
+ const qty=Number(document.getElementById("billQty").value),price=Number(document.getElementById("billPrice").value);
+ if(!p){alert("Select a product");return;}
+ if(!Number.isInteger(qty)||qty<=0){alert("Enter valid quantity");return;}
+ if(!Number.isFinite(price)||price<0){alert("Enter valid selling price");return;}
+ const existing=cart.find(x=>x.id===id),already=existing?existing.qty:0;
+ if(qty+already>p.stock){alert("Not enough stock. Available stock: "+p.stock);return;}
+ if(existing){existing.qty+=qty;existing.price=price;}
+ else cart.push({id:id,qty:qty,price:price,description:p.description,name:p.name});
+ renderBill();
+ document.getElementById("billQty").value=1;
+ calculateItemTotal();
+}
+
+function renderBill(){
+ let total=0;
+ document.getElementById("billTable").innerHTML=cart.map((item,index)=>{
+  const line=item.qty*item.price;total+=line;
+  return `<tr><td>${escapeHTML(item.name)}</td><td>${escapeHTML(item.description)}</td>
+  <td>${item.qty}</td><td>${money(item.price)}</td><td>${money(line)}</td>
+  <td><button class="action red" onclick="removeBillItem(${index})">X</button></td></tr>`;
+ }).join("");
+ document.getElementById("grandTotal").textContent=money(total);
+}
+
+function removeBillItem(index){cart.splice(index,1);renderBill();}
+
+function clearBill(){
+ if(!cart.length)return;
+ if(confirm("Clear this bill?")){cart=[];renderBill();document.getElementById("billStatus").textContent="";}
+}
+
+async function confirmSale(){
+ if(!db){alert("Database is not connected");return;}
+ if(savingSale)return;
+ if(!cart.length){alert("Bill is empty");return;}
+ if(!confirm("Confirm this sale?"))return;
+ savingSale=true;
+ document.getElementById("confirmSaleBtn").disabled=true;
+ document.getElementById("billStatus").textContent="Saving sale...";
+ const saleRef=db.collection("sales").doc(),itemsToSell=cart.map(x=>({...x}));
+ try{
+  await db.runTransaction(async transaction=>{
+   let grand=0,totalPurchaseCost=0,totalProfit=0;
+   const savedItems=[],updates=[];
+   for(const item of itemsToSell){
+    const ref=db.collection("products").doc(item.id),snap=await transaction.get(ref);
+    if(!snap.exists)throw new Error("Product not found: "+item.name);
+    const data=snap.data();
+    const currentStock=Number(getField(data,["Stock","stock","Quantity","quantity","OpeningStock","openingStock","s"],0))||0;
+    if(currentStock<item.qty)throw new Error("Not enough stock for "+item.name+". Available: "+currentStock);
+    const price=Number(item.price),purchasePrice=Number(getField(data,["PurchasePrice","purchasePrice","purchase_price"],0))||0;
+    const total=price*item.qty,costTotal=purchasePrice*item.qty,profit=total-costTotal;
+    grand+=total;totalPurchaseCost+=costTotal;totalProfit+=profit;
+    savedItems.push({
+     ProductID:item.id,ProductName:getField(data,["Name","name","n"],item.name),
+     Description:getField(data,["Description","description"],item.description),
+     Quantity:item.qty,Price:price,PurchasePrice:purchasePrice,Total:total,CostTotal:costTotal,Profit:profit
+    });
+    updates.push({ref:ref,newStock:currentStock-item.qty});
+   }
+   updates.forEach(update=>transaction.update(update.ref,{Stock:update.newStock}));
+   transaction.set(saleRef,{
+    Items:savedItems,GrandTotal:grand,TotalPurchaseCost:totalPurchaseCost,
+    TotalProfit:totalProfit,SoldAt:firebase.firestore.FieldValue.serverTimestamp()
+   });
+  });
+  cart=[];renderBill();
+  document.getElementById("billStatus").textContent="Sale saved successfully!";
+  document.getElementById("billProduct").value="";
+  document.getElementById("availableStock").textContent="0";
+  document.getElementById("billDescription").value="";
+  document.getElementById("billPrice").value="";
+  document.getElementById("billQty").value="1";
+  document.getElementById("itemTotal").textContent="0.00";
+ }catch(e){document.getElementById("billStatus").textContent="Sale error: "+e.message;}
+ finally{savingSale=false;document.getElementById("confirmSaleBtn").disabled=false;}
+}
+
+function printBill(){
+ if(!cart.length){alert("No items in bill");return;}
+ let total=0;
+ const rows=cart.map(item=>{const line=item.qty*item.price;total+=line;return `<tr><td>${escapeHTML(item.name)}</td><td>${item.qty}</td><td>${money(item.price)}</td><td>${money(line)}</td></tr>`;}).join("");
+ const w=window.open("","_blank");
+ if(!w){alert("Allow pop-ups to print");return;}
+ w.document.write(`<html><head><title>DS SUPER MARKET BILL</title><style>body{font-family:Arial;padding:20px}h2{text-align:center}table{width:100%;border-collapse:collapse}td,th{border:1px solid #777;padding:8px;text-align:left}</style></head><body><h2>DS SUPER MARKET</h2><p>Date: ${new Date().toLocaleString()}</p><table><tr><th>Product</th><th>Qty</th><th>Price</th><th>Total</th></tr>${rows}</table><h3>Grand Total: ${money(total)}</h3><p>Thank you!</p></body></html>`);
+ w.document.close();w.focus();w.print();
+}
+
+function getSaleDate(sale){
+ const value=getField(sale,["SoldAt","soldAt","Date","date","createdAt"],null);
+ if(value&&typeof value.toDate==="function")return value.toDate();
+ if(value instanceof Date)return value;
+ if(typeof value==="string"||typeof value==="number"){const d=new Date(value);if(!isNaN(d.getTime()))return d;}
+ return null;
+}
+
+function getPeriodRange(period){
+ const now=new Date(),start=new Date(now.getFullYear(),now.getMonth(),now.getDate()),end=new Date(start);
+ if(period==="today")end.setDate(end.getDate()+1);
+ else if(period==="week"){const day=(start.getDay()+6)%7;start.setDate(start.getDate()-day);end.setTime(start.getTime());end.setDate(end.getDate()+7);}
+ else if(period==="month"){start.setDate(1);end.setFullYear(start.getFullYear(),start.getMonth()+1,1);}
+ else if(period==="year"){start.setMonth(0,1);end.setFullYear(start.getFullYear()+1,0,1);}
+ return {start,end};
+}
+
+function setPeriod(period){
+ currentPeriod=period;
+ ["today","week","month","year"].forEach(p=>{
+  const id="period"+p.charAt(0).toUpperCase()+p.slice(1);
+  document.getElementById(id).classList.toggle("active",p===period);
+ });
+ loadSalesReport();
+}
+
+function getSaleItems(sale){
+ const items=getField(sale,["Items","items"],[]);
+ return Array.isArray(items)?items:[];
+}
+
+function loadSalesReport(){
+ if(currentRole !== "admin") return;
+ if(!salesLoaded){document.getElementById("salesStatus").textContent="Waiting for sales data...";return;}
+ const range=getPeriodRange(currentPeriod);
+ const labels={today:"Today",week:"This Week (Monday to Sunday)",month:"This Month",year:"This Year"};
+ document.getElementById("salesPeriodLabel").textContent=labels[currentPeriod]+" : "+range.start.toLocaleDateString()+" - "+new Date(range.end.getTime()-1).toLocaleDateString();
+ const filtered=sales.filter(s=>{const date=getSaleDate(s);return date&&date>=range.start&&date<range.end;}).sort((a,b)=>(getSaleDate(b)||0)-(getSaleDate(a)||0));
+ let selling=0,purchase=0,profit=0,items=0,missingCost=false;const rows=[];
+ filtered.forEach(s=>{
+  const saleItems=getSaleItems(s),saleTotal=Number(getField(s,["GrandTotal","grandTotal","Total"],0))||0;
+  selling+=saleTotal;let cost=0,saleProfit=0,qtyCount=0,costKnown=true;
+  saleItems.forEach(item=>{
+   const qty=Number(getField(item,["Quantity","quantity","Qty","qty"],0))||0;
+   const itemPrice=Number(getField(item,["Price","price"],0))||0;qtyCount+=qty;
+   const purchasePrice=getField(item,["PurchasePrice","purchasePrice","purchase_price"],null);
+   if(purchasePrice===null)costKnown=false;
+   else{cost+=Number(purchasePrice)*qty;saleProfit+=(itemPrice-Number(purchasePrice))*qty;}
+  });
+  if(s.TotalPurchaseCost!==undefined&&s.TotalProfit!==undefined){cost=Number(s.TotalPurchaseCost)||0;saleProfit=Number(s.TotalProfit)||0;costKnown=true;}
+  items+=qtyCount;
+  if(costKnown){purchase+=cost;profit+=saleProfit;}else missingCost=true;
+  rows.push({date:getSaleDate(s)?.toLocaleString()||"",id:s.id,selling:saleTotal,purchase:costKnown?cost:null,profit:costKnown?saleProfit:null,items:qtyCount});
+ });
+ document.getElementById("reportSelling").textContent=money(selling);
+ document.getElementById("reportPurchase").textContent=missingCost?money(purchase)+"*":money(purchase);
+ document.getElementById("reportProfit").textContent=missingCost?money(profit)+"*":money(profit);
+ document.getElementById("reportBills").textContent=filtered.length;
+ document.getElementById("reportItems").textContent=items;
+ document.getElementById("salesStatus").textContent=missingCost?"* Old bills without Purchase Price are excluded from purchase cost and profit totals.":"All displayed bills have purchase cost records.";
+ document.getElementById("salesTable").innerHTML=rows.map(r=>`<tr><td>${escapeHTML(r.date)}</td><td>${escapeHTML(r.id)}</td><td>${money(r.selling)}</td><td>${r.purchase===null?"Not recorded":money(r.purchase)}</td><td>${r.profit===null?"Not recorded":money(r.profit)}</td><td>${r.items}</td></tr>`).join("");
+ if(!rows.length)document.getElementById("salesTable").innerHTML='<tr><td colspan="6">No sales found for this period.</td></tr>';
+}
+
+function downloadStockExcel(){
+ if(currentRole !== "admin"){alert("Admin access only.");return;}
+ if(typeof XLSX==="undefined"){alert("Excel library not loaded. Check internet.");return;}
+ if(!products.length){alert("No products found");return;}
+ const data=products.map(p=>({Product:p.name,Code:p.code,Description:p.description,Barcode:p.barcode,PurchasePrice:p.purchase,SellingPrice:p.price,Expiry:p.expiry,Location:p.location,Stock:p.stock,StockValue:p.stock*p.purchase,Status:p.stock<=p.limit?"LOW STOCK":"OK"}));
+ const ws=XLSX.utils.json_to_sheet(data),wb=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(wb,ws,"Stock Report");
+ XLSX.writeFile(wb,"DS-Super-Market-Stock.xlsx");
+}
+
+function downloadSalesExcel(){
+ if(currentRole !== "admin"){alert("Admin access only.");return;}
+ if(typeof XLSX==="undefined"){alert("Excel library not loaded. Check internet.");return;}
+ if(!salesLoaded){alert("Sales are still loading");return;}
+ const range=getPeriodRange(currentPeriod);
+ const filtered=sales.filter(s=>{const d=getSaleDate(s);return d&&d>=range.start&&d<range.end;});
+ const data=filtered.map(s=>{
+  const its=getSaleItems(s);let cost=0,profit=0,known=true,qty=0;
+  its.forEach(i=>{
+   const q=Number(getField(i,["Quantity","quantity","Qty","qty"],0))||0;
+   const price=Number(getField(i,["Price","price"],0))||0;qty+=q;
+   const pp=getField(i,["PurchasePrice","purchasePrice","purchase_price"],null);
+   if(pp===null)known=false;else{cost+=Number(pp)*q;profit+=(price-Number(pp))*q;}
+  });
+  if(s.TotalPurchaseCost!==undefined&&s.TotalProfit!==undefined){cost=Number(s.TotalPurchaseCost)||0;profit=Number(s.TotalProfit)||0;known=true;}
+  return {Date:getSaleDate(s)?.toLocaleString()||"",BillID:s.id,SellingTotal:Number(getField(s,["GrandTotal","grandTotal","Total"],0))||0,PurchaseCost:known?cost:"Not recorded",Profit:known?profit:"Not recorded",Items:qty};
+ });
+ const ws=XLSX.utils.json_to_sheet(data),wb=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(wb,ws,"Sales Report");
+ XLSX.writeFile(wb,"DS-Super-Market-Sales.xlsx");
+}
+
+/* PHONE CAMERA BARCODE SCANNER */
+let html5Scanner=null;
+let scannerMode="";
+let barcodeScanned=false;
+
+function handleScannedBarcode(decodedText){
+ if(barcodeScanned) return;
+ barcodeScanned=true;
+ const barcode=String(decodedText||"").trim();
+ const modeAtScan=scannerMode;
+ stopScanner();
+ if(modeAtScan==="add"){
+  document.getElementById("pBarcode").value=barcode;
+  document.getElementById("addStatus").textContent="Barcode scanned successfully: "+barcode;
+ }else if(modeAtScan==="billing"){
+  const product=products.find(p=>String(p.barcode).trim().toLowerCase()===barcode.toLowerCase());
+  if(!product){
+   document.getElementById("billStatus").textContent="Barcode scanned: "+barcode+". Product not found.";
+   alert("Barcode scanned: "+barcode+"\nProduct not found. Add this product first using the same barcode.");
+   return;
+  }
+  if(product.stock<=0){alert("This product is out of stock.");return;}
+  document.getElementById("billProduct").value=product.id;
+  selectBillProduct();
+  document.getElementById("billQty").value=1;
+  calculateItemTotal();
+  addToBill();
+  document.getElementById("billStatus").textContent="Scanned product: "+product.name;
+ }
+}
+
+async function startScanner(mode){
+ if(typeof Html5Qrcode==="undefined"){
+  alert("Barcode scanner library did not load. Check internet and reload the website.");
+  return;
+ }
+ if(!window.isSecureContext){
+  alert("Camera scanner needs HTTPS. Open the https:// website address.");
+  return;
+ }
+ scannerMode=mode;
+ barcodeScanned=false;
+ const box=document.getElementById("scannerBox");
+ const reader=document.getElementById("scannerReader");
+ const status=document.getElementById("scannerStatus");
+ box.style.display="block";
+ reader.innerHTML="";
+ status.textContent="Requesting rear camera permission...";
+ try{
+  const formats=[
+   Html5QrcodeSupportedFormats.EAN_13,
+   Html5QrcodeSupportedFormats.EAN_8,
+   Html5QrcodeSupportedFormats.UPC_A,
+   Html5QrcodeSupportedFormats.UPC_E,
+   Html5QrcodeSupportedFormats.CODE_128,
+   Html5QrcodeSupportedFormats.CODE_39,
+   Html5QrcodeSupportedFormats.ITF,
+   Html5QrcodeSupportedFormats.CODABAR,
+   Html5QrcodeSupportedFormats.QR_CODE
+  ];
+  html5Scanner=new Html5Qrcode("scannerReader",{verbose:false,formatsToSupport:formats});
+  const config={
+   fps:20,
+   qrbox:function(viewfinderWidth,viewfinderHeight){
+    return {width:Math.max(220,Math.floor(viewfinderWidth*0.88)),height:Math.max(100,Math.floor(viewfinderHeight*0.32))};
+   },
+   aspectRatio:1.0,
+   disableFlip:false,
+   videoConstraints:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}}
+  };
+  await html5Scanner.start(
+   {facingMode:"environment"},
+   config,
+   function(decodedText){handleScannedBarcode(decodedText);},
+   function(_scanError){}
+  );
+  status.textContent="Camera ready. Place the barcode inside the scanning frame and hold it steady.";
+ }catch(error){
+  const message=error&&error.message?error.message:String(error);
+  status.textContent="Camera error: "+message;
+  alert("Camera could not start: "+message+"\nAllow camera permission in Chrome Site settings.");
+  await stopScanner();
+ }
+}
+
+async function stopScanner(){
+ if(html5Scanner){
+  const active=html5Scanner;
+  html5Scanner=null;
+  try{if(active.isScanning) await active.stop();}catch(e){}
+  try{await active.clear();}catch(e){}
+ }
+ const reader=document.getElementById("scannerReader");
+ if(reader)reader.innerHTML="";
+ document.getElementById("scannerBox").style.display="none";
+}
+
+/* LOGIN + ROLE CHECK + OTP HELPERS */
+function usernameToEmail(username) {
+  const clean = String(username || "").trim().toLowerCase();
+  if (clean === "admin") return "admin@dssupermarket.com";
+  if (clean === "billing") return "billing@dssupermarket.com";
+  if (clean.includes("@")) return clean;
+  return "";
+}
+
+function showLoginStep(stepId) {
+  document.querySelectorAll(".login-step").forEach(el => el.classList.remove("active"));
+  document.getElementById(stepId).classList.add("active");
+}
+
+function startOtpCooldown(seconds) {
+  const btn = document.getElementById("resendOtpBtn");
+  let left = seconds;
+  btn.disabled = true;
+  btn.textContent = "Resend OTP (" + left + "s)";
+  clearInterval(otpCooldownTimer);
+  otpCooldownTimer = setInterval(() => {
+    left -= 1;
+    if (left <= 0) {
+      clearInterval(otpCooldownTimer);
+      btn.disabled = false;
+      btn.textContent = "Resend OTP";
+    } else {
+      btn.textContent = "Resend OTP (" + left + "s)";
+    }
+  }, 1000);
+}
+
+function issueOtp() {
+  if (!pendingUser) return;
+  generatedOtp = String(Math.floor(100000 + Math.random() * 900000));
+  otpExpiresAt = Date.now() + 2 * 60 * 1000;
+  document.getElementById("otpSentTo").textContent = "Account: " + (pendingUser.email || pendingUser.uid) + " (" + pendingRole + ")";
+  document.getElementById("otpInput").value = "";
+  const otpStatus = document.getElementById("otpStatus");
+  otpStatus.className = "status ok";
+  otpStatus.textContent = "Demo OTP Code: " + generatedOtp + " (valid for 2 minutes)";
+  showLoginStep("loginStepOtp");
+  startOtpCooldown(30);
+}
+
+function completeLogin(user, role) {
+  clearInterval(otpCooldownTimer);
+  generatedOtp = "";
+  otpExpiresAt = 0;
+  pendingUser = null;
+  pendingRole = null;
+  currentUser = user;
+  currentRole = role;
+  document.getElementById("loginScreen").style.display = "none";
+  document.getElementById("logoutBtn").style.display = "inline-block";
+  document.getElementById("loginStatus").textContent = "";
+  document.getElementById("otpStatus").textContent = "";
+  applyRoleAccess();
+  startDatabase();
+}
+
+function verifyOtpAndEnter() {
+  const code = document.getElementById("otpInput").value.trim();
+  const otpStatus = document.getElementById("otpStatus");
+  if (!/^\d{6}$/.test(code)) {
+    otpStatus.className = "status err";
+    otpStatus.textContent = "Enter a valid 6-digit OTP code.";
+    return;
+  }
+  if (Date.now() > otpExpiresAt) {
+    otpStatus.className = "status err";
+    otpStatus.textContent = "OTP expired. Click Resend OTP.";
+    return;
+  }
+  if (code !== generatedOtp) {
+    otpStatus.className = "status err";
+    otpStatus.textContent = "Incorrect OTP code.";
+    return;
+  }
+  completeLogin(pendingUser, pendingRole);
+}
+
+async function cancelOtpLogin() {
+  clearInterval(otpCooldownTimer);
+  generatedOtp = "";
+  otpExpiresAt = 0;
+  pendingUser = null;
+  pendingRole = null;
+  try { await firebase.auth().signOut(); } catch (e) {}
+  document.getElementById("otpInput").value = "";
+  document.getElementById("otpStatus").textContent = "";
+  document.getElementById("loginStatus").textContent = "";
+  showLoginStep("loginStepCredentials");
+}
+
+async function loginUser() {
+  const status = document.getElementById("loginStatus");
+  const btn = document.getElementById("loginBtn");
+  if (!db) {
+    status.className = "status err";
+    status.textContent = "Firebase not initialized.";
+    return;
+  }
+  const username = document.getElementById("loginUsername").value.trim().toLowerCase();
+  const password = document.getElementById("loginPassword").value;
+  const requireOtp = document.getElementById("enableOtpCheck").checked;
+  const email = usernameToEmail(username);
+
+  if (!email || !password) {
+    status.className = "status err";
+    status.textContent = "Enter a valid username (admin or billing) and password.";
+    return;
+  }
+
+  btn.disabled = true;
+  status.className = "status";
+  status.textContent = "Signing in...";
+  try {
+    const credential = await firebase.auth().signInWithEmailAndPassword(email, password);
+    const uid = credential.user.uid;
+    const roleDoc = await db.collection("users").doc(uid).get();
+
+    if (!roleDoc.exists) {
+      await firebase.auth().signOut();
+      status.className = "status err";
+      status.textContent = "Firestore users/" + uid + " document missing. Add role: \"admin\" or \"billing\".";
+      return;
+    }
+
+    const role = String(roleDoc.data().role || "").trim().toLowerCase();
+    if (!["admin", "billing"].includes(role)) {
+      await firebase.auth().signOut();
+      status.className = "status err";
+      status.textContent = "Account role is not configured. Ask the administrator to finish setup.";
+      return;
+    }
+
+    if (requireOtp) {
+      pendingUser = credential.user;
+      pendingRole = role;
+      issueOtp();
+    } else {
+      completeLogin(credential.user, role);
+    }
+  } catch (error) {
+    const code = error && error.code ? error.code : "";
+    status.className = "status err";
+    if (code === "auth/invalid-api-key") {
+      status.textContent = "Firebase API key is invalid.";
+    } else if (code === "auth/unauthorized-domain") {
+      status.textContent = "This website domain is not authorized in Firebase Authentication.";
+    } else if (code === "auth/operation-not-allowed") {
+      status.textContent = "Email/Password sign-in is not enabled in Firebase Authentication.";
+    } else if (code === "auth/user-not-found" || code === "auth/wrong-password" || code === "auth/invalid-credential") {
+      status.textContent = "Incorrect username or password.";
+    } else if (code === "permission-denied") {
+      status.textContent = "Firestore permission denied while reading users/" + (firebase.auth().currentUser?.uid || "");
+    } else {
+      status.textContent = "Login error: " + (error && error.message ? error.message : "Unknown Firebase error");
+    }
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function logoutUser() {
+  clearInterval(otpCooldownTimer);
+  if (unsubscribeProducts) { unsubscribeProducts(); unsubscribeProducts = null; }
+  if (unsubscribeSales) { unsubscribeSales(); unsubscribeSales = null; }
+  currentUser = null;
+  currentRole = null;
+  try { await firebase.auth().signOut(); } catch (e) {}
+  location.reload();
+}
+
+function applyRoleAccess() {
+  const admin = currentRole === "admin";
+  document.getElementById("btnAdd").style.display = admin ? "" : "none";
+  document.getElementById("btnStock").style.display = admin ? "" : "none";
+  document.getElementById("btnSales").style.display = admin ? "" : "none";
+  document.getElementById("btnBill").style.display = "";
+  if (!admin) showSection("billing");
+  else showSection("add");
+}
+
+function initializeFirebase(){
+ try{
+   if(typeof firebase==="undefined")throw new Error("Firebase SDK did not load. Check internet.");
+   if(!firebase.apps.length)firebase.initializeApp(firebaseConfig);
+   db=firebase.firestore();
+   document.getElementById("connectionStatus").textContent="Firebase ready. Please login.";
+ }catch(e){
+   db=null;
+   document.getElementById("connectionStatus").textContent="Firebase setup error: "+e.message;
+   document.getElementById("loginStatus").textContent="Firebase setup error: "+e.message;
+ }
+}
+
+function startDatabase(){
+ try{
+   if(!currentUser || !currentRole || !db) return;
+   if (unsubscribeProducts) unsubscribeProducts();
+   if (unsubscribeSales) unsubscribeSales();
+   document.getElementById("connectionStatus").textContent="Database connected (" + currentRole + ")";
+   unsubscribeProducts = db.collection("products").onSnapshot(snapshot=>{
+    products=snapshot.docs.map(doc=>makeProduct(doc.id,doc.data()));
+    productsLoaded=true;loadStockReport();loadBillProducts();
+   },error=>{
+    document.getElementById("stockStatus").textContent="Product error: "+error.message;
+    document.getElementById("connectionStatus").textContent="Database error: "+error.message;
+   });
+   if (currentRole === "admin") {
+     unsubscribeSales = db.collection("sales").onSnapshot(snapshot=>{
+      sales=snapshot.docs.map(doc=>({id:doc.id,...doc.data()}));
+      salesLoaded=true;loadSalesReport();
+     },error=>{document.getElementById("salesStatus").textContent="Sales error: "+error.message;});
+   }
+  }catch(e){
+   document.getElementById("connectionStatus").textContent="Database connection failed";
+   document.getElementById("addStatus").textContent="Database error: "+e.message;
+   document.getElementById("stockStatus").textContent="Database error: "+e.message;
+   document.getElementById("salesStatus").textContent="Database error: "+e.message;
+ }
+}
+
+window.addEventListener("error",function(e){
+ document.getElementById("connectionStatus").textContent="JavaScript Error: "+e.message;
+});
+
+initializeFirebase();
+</script>
+</body>
+</html>
