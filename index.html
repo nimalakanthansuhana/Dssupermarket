@@ -77,12 +77,16 @@ th{background:#123c69;color:white}
       <label for="loginUsername">Username or Email</label>
       <input id="loginUsername" autocomplete="username" placeholder="admin, billing, or email">
       <label for="loginPassword">Password</label>
-      <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Enter password">
+      <div style="position:relative;margin:6px 0 12px">
+        <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Enter password" style="margin:0;padding-right:46px">
+        <button type="button" id="togglePwdBtn" onclick="togglePassword()" aria-label="Show password" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);background:transparent;border:0;cursor:pointer;font-size:18px;padding:4px 8px">👁️</button>
+      </div>
       <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:2px 0 12px;cursor:pointer">
         <input id="enableOtpCheck" type="checkbox" style="width:auto;margin:0">
         Require 6-digit OTP verification step
       </label>
       <button class="action" id="loginBtn" style="width:100%" onclick="loginUser()">LOGIN</button>
+      <button class="link" type="button" onclick="resetUserPassword()">Forgot / Reset Password?</button>
       <p id="loginStatus" class="status"></p>
     </div>
 
@@ -717,9 +721,42 @@ async function stopScanner(){
 function usernameToEmail(username) {
   const clean = String(username || "").trim().toLowerCase();
   if (clean === "admin") return "admin@dssupermarket.com";
-  if (clean === "billing") return "billing@dssupermarket.com";
+  if (clean === "billing") return "billing@dsmarket.com";
   if (clean.includes("@")) return clean;
   return "";
+}
+
+function togglePassword() {
+  const input = document.getElementById("loginPassword");
+  const btn = document.getElementById("togglePwdBtn");
+  if (input.type === "password") {
+    input.type = "text";
+    btn.textContent = "🙈";
+    btn.setAttribute("aria-label", "Hide password");
+  } else {
+    input.type = "password";
+    btn.textContent = "👁️";
+    btn.setAttribute("aria-label", "Show password");
+  }
+}
+
+async function resetUserPassword() {
+  const status = document.getElementById("loginStatus");
+  const username = document.getElementById("loginUsername").value.trim().toLowerCase();
+  const email = usernameToEmail(username);
+  if (!email) {
+    status.className = "status err";
+    status.textContent = "Enter your email address (or admin / billing) above first.";
+    return;
+  }
+  try {
+    await firebase.auth().sendPasswordResetEmail(email);
+    status.className = "status ok";
+    status.textContent = "Password reset link sent to " + email + ". Check inbox/spam.";
+  } catch (error) {
+    status.className = "status err";
+    status.textContent = "Reset error: " + (error && error.message ? error.message : "Could not send reset email.");
+  }
 }
 
 function showLoginStep(stepId) {
