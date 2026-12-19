@@ -72,14 +72,14 @@ th{background:#123c69;color:white}
     <h2 style="color:#123c69;text-align:center;margin-bottom:4px">DS SUPER MARKET</h2>
     <h3 style="text-align:center;font-weight:normal;font-size:15px;margin-bottom:16px">Secure Login</h3>
 
-    <!-- Step 1: Username & Password -->
+    <!-- Step 1: Username/Email & Password -->
     <div id="loginStepCredentials" class="login-step active">
-      <label for="loginUsername">Username</label>
-      <input id="loginUsername" autocomplete="username" placeholder="admin or billing">
+      <label for="loginUsername">Username or Email</label>
+      <input id="loginUsername" autocomplete="username" placeholder="admin, billing, or email">
       <label for="loginPassword">Password</label>
       <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Enter password">
       <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:2px 0 12px;cursor:pointer">
-        <input id="enableOtpCheck" type="checkbox" style="width:auto;margin:0" checked>
+        <input id="enableOtpCheck" type="checkbox" style="width:auto;margin:0">
         Require 6-digit OTP verification step
       </label>
       <button class="action" id="loginBtn" style="width:100%" onclick="loginUser()">LOGIN</button>
@@ -106,7 +106,7 @@ th{background:#123c69;color:white}
 <button id="logoutBtn" class="action red" style="display:none" onclick="logoutUser()">LOG OUT</button>
 </header>
 
-<nav>
+<nav id="mainNav">
 <button id="btnAdd" class="active" onclick="showSection('add')">ADD PRODUCTS</button>
 <button id="btnStock" onclick="showSection('stock')">STOCK REPORT</button>
 <button id="btnBill" onclick="showSection('billing')">BILLING</button>
@@ -462,6 +462,7 @@ function clearBill(){
 }
 
 async function confirmSale(){
+ if(!["admin","billing"].includes(currentRole)){alert("Staff login required.");return;}
  if(!db){alert("Database is not connected");return;}
  if(savingSale)return;
  if(!cart.length){alert("Bill is empty");return;}
@@ -493,7 +494,8 @@ async function confirmSale(){
    updates.forEach(update=>transaction.update(update.ref,{Stock:update.newStock}));
    transaction.set(saleRef,{
     Items:savedItems,GrandTotal:grand,TotalPurchaseCost:totalPurchaseCost,
-    TotalProfit:totalProfit,SoldAt:firebase.firestore.FieldValue.serverTimestamp()
+    TotalProfit:totalProfit,SoldAt:firebase.firestore.FieldValue.serverTimestamp(),
+    CreatedBy:currentUser?currentUser.uid:""
    });
   });
   cart=[];renderBill();
@@ -821,7 +823,7 @@ async function loginUser() {
 
   if (!email || !password) {
     status.className = "status err";
-    status.textContent = "Enter a valid username (admin or billing) and password.";
+    status.textContent = "Enter a valid username (admin, billing) or email and password.";
     return;
   }
 
@@ -888,6 +890,7 @@ async function logoutUser() {
 
 function applyRoleAccess() {
   const admin = currentRole === "admin";
+  document.getElementById("mainNav").style.gridTemplateColumns = admin ? "repeat(4,1fr)" : "1fr";
   document.getElementById("btnAdd").style.display = admin ? "" : "none";
   document.getElementById("btnStock").style.display = admin ? "" : "none";
   document.getElementById("btnSales").style.display = admin ? "" : "none";
