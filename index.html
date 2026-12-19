@@ -16,7 +16,10 @@
 *{box-sizing:border-box}
 body{font-family:Arial,sans-serif;background:#f1f3f6;margin:0;color:#222}
 header{background:#123c69;color:white;text-align:center;padding:18px}
-header h2{margin:0}
+header h2{margin:6px 0 0}
+.brand-logo-box{background:#ffffff;border-radius:14px;padding:8px 14px;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.brand-logo-login{width:300px;height:auto;display:block;margin:0 auto 6px}
+.brand-logo-header{width:230px;height:auto;display:block}
 nav{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;background:white;padding:8px;position:sticky;top:0;z-index:5}
 nav button{padding:12px 3px;border:0;border-radius:6px;background:#dce6f1;font-weight:bold;font-size:12px;cursor:pointer}
 nav button.active{background:#123c69;color:white}
@@ -68,8 +71,72 @@ th{background:#123c69;color:white}
 
 <!-- LOGIN SCREEN (Firebase Auth + Role Check + Optional OTP Verification) -->
 <div id="loginScreen" style="position:fixed;inset:0;z-index:10000;background:#f1f3f6;display:flex;align-items:center;justify-content:center;padding:18px;overflow:auto">
-  <div class="card" style="width:100%;max-width:400px">
-    <h2 style="color:#123c69;text-align:center;margin-bottom:4px">DS SUPER MARKET</h2>
+  <div class="card" style="width:100%;max-width:420px">
+    <div style="text-align:center;margin-bottom:6px">
+      <svg class="brand-logo-login" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270" role="img" aria-label="DS SUPER MARKET Logo">
+        <defs>
+          <linearGradient id="bgSoftLogin" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#ffffff"/>
+            <stop offset="100%" stop-color="#f8fafc"/>
+          </linearGradient>
+          <linearGradient id="cartBlueLogin" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#1e4fa3"/>
+            <stop offset="100%" stop-color="#2563eb"/>
+          </linearGradient>
+        </defs>
+        <rect width="480" height="270" rx="18" fill="url(#bgSoftLogin)" stroke="#e2e8f0"/>
+        <g>
+          <path d="M196 122c-9-23-4-47 9-54 8-4 17 2 20 14 4 16 1 31-5 40z" fill="#f59e0b"/>
+          <path d="M226 122V88c0-6 5-9 9-13v-9h14v9c4 4 9 7 9 13v34z" fill="#2563eb"/>
+          <path d="M258 122l8-34c1-5 9-5 10 0l4 34z" fill="#f97316"/>
+          <circle cx="190" cy="117" r="13" fill="#fbbf24"/>
+          <circle cx="216" cy="120" r="12" fill="#ef4444"/>
+          <path d="M216 107c2-6 8-8 12-7-2 5-6 8-12 7z" fill="#4d7c0f"/>
+          <path d="M270 122c-6-17 4-33 16-36 4 11 2 23-5 32 7-11 17-15 25-11-2 12-11 22-23 26z" fill="#22c55e"/>
+        </g>
+        <g>
+          <ellipse cx="128" cy="198" rx="22" ry="6" fill="#e2e8f0"/>
+          <path d="M114 168l-4 28M140 168l5 28" stroke="#1e293b" stroke-width="8" stroke-linecap="round"/>
+          <rect x="110" y="122" width="36" height="48" rx="14" fill="#1e4fa3"/>
+          <path d="M142 135l28 9" stroke="#fcd5b5" stroke-width="9" stroke-linecap="round"/>
+          <circle cx="128" cy="94" r="22" fill="#fcd5b5"/>
+          <path d="M106 92c1-16 11-25 23-25 14 0 22 9 23 22-10-4-20-3-30 3-6 4-11 4-16 0z" fill="#1e293b"/>
+          <circle cx="121" cy="96" r="2.6" fill="#0f172a"/>
+          <circle cx="135" cy="96" r="2.6" fill="#0f172a"/>
+          <circle cx="116" cy="102" r="4" fill="#fda4af" opacity="0.55"/>
+          <circle cx="140" cy="102" r="4" fill="#fda4af" opacity="0.55"/>
+          <path d="M122 104q6 7 12 0" fill="none" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round"/>
+        </g>
+        <g>
+          <path d="M164 108h19l26 70h112" fill="none" stroke="#f27d16" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M185 122h154l-16 50H200z" fill="none" stroke="url(#cartBlueLogin)" stroke-width="8" stroke-linejoin="round"/>
+          <path d="M194 147h136M225 122l4 50M261 122l2 50M297 122l-3 50" stroke="#1e4fa3" stroke-width="5.5"/>
+          <circle cx="222" cy="192" r="11" fill="#ffffff" stroke="#f27d16" stroke-width="6.5"/>
+          <circle cx="298" cy="192" r="11" fill="#ffffff" stroke="#f27d16" stroke-width="6.5"/>
+        </g>
+        <g>
+          <ellipse cx="364" cy="198" rx="22" ry="6" fill="#e2e8f0"/>
+          <path d="M350 168l-4 28M376 168l5 28" stroke="#1e293b" stroke-width="8" stroke-linecap="round"/>
+          <rect x="346" y="123" width="36" height="47" rx="14" fill="#147d45"/>
+          <path d="M350 135l-25 9" stroke="#fcd5b5" stroke-width="9" stroke-linecap="round"/>
+          <circle cx="364" cy="96" r="21" fill="#fcd5b5"/>
+          <circle cx="344" cy="84" r="7" fill="#451a03"/>
+          <circle cx="384" cy="84" r="7" fill="#451a03"/>
+          <path d="M343 94c1-15 10-24 21-24s20 9 21 22c-10-4-20-3-29 3-5 3-9 2-13-1z" fill="#451a03"/>
+          <circle cx="357" cy="98" r="2.6" fill="#0f172a"/>
+          <circle cx="371" cy="98" r="2.6" fill="#0f172a"/>
+          <circle cx="352" cy="104" r="4" fill="#fda4af" opacity="0.55"/>
+          <circle cx="376" cy="104" r="4" fill="#fda4af" opacity="0.55"/>
+          <path d="M358 106q6 7 12 0" fill="none" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round"/>
+        </g>
+        <text x="240" y="232" text-anchor="middle" font-family="Arial, sans-serif" font-size="31" font-weight="700">
+          <tspan fill="#1e4fa3">DS</tspan><tspan fill="#f27d16" dx="16">SUPER MARKET</tspan>
+        </text>
+        <text x="240" y="254" text-anchor="middle" font-family="Arial, sans-serif" font-size="11" font-weight="600" fill="#475569" letter-spacing="2.4">
+          FIND YOUR GROCERY NEEDS
+        </text>
+      </svg>
+    </div>
     <h3 style="text-align:center;font-weight:normal;font-size:15px;margin-bottom:16px">Secure Login</h3>
 
     <!-- Step 1: Username/Email & Password -->
@@ -104,6 +171,71 @@ th{background:#123c69;color:white}
 </div>
 
 <header>
+<div class="brand-logo-box">
+  <svg class="brand-logo-header" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270" role="img" aria-label="DS SUPER MARKET Logo">
+    <defs>
+      <linearGradient id="bgSoftHeader" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#ffffff"/>
+        <stop offset="100%" stop-color="#f8fafc"/>
+      </linearGradient>
+      <linearGradient id="cartBlueHeader" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#1e4fa3"/>
+        <stop offset="100%" stop-color="#2563eb"/>
+      </linearGradient>
+    </defs>
+    <rect width="480" height="270" rx="18" fill="url(#bgSoftHeader)" stroke="#e2e8f0"/>
+    <g>
+      <path d="M196 122c-9-23-4-47 9-54 8-4 17 2 20 14 4 16 1 31-5 40z" fill="#f59e0b"/>
+      <path d="M226 122V88c0-6 5-9 9-13v-9h14v9c4 4 9 7 9 13v34z" fill="#2563eb"/>
+      <path d="M258 122l8-34c1-5 9-5 10 0l4 34z" fill="#f97316"/>
+      <circle cx="190" cy="117" r="13" fill="#fbbf24"/>
+      <circle cx="216" cy="120" r="12" fill="#ef4444"/>
+      <path d="M216 107c2-6 8-8 12-7-2 5-6 8-12 7z" fill="#4d7c0f"/>
+      <path d="M270 122c-6-17 4-33 16-36 4 11 2 23-5 32 7-11 17-15 25-11-2 12-11 22-23 26z" fill="#22c55e"/>
+    </g>
+    <g>
+      <ellipse cx="128" cy="198" rx="22" ry="6" fill="#e2e8f0"/>
+      <path d="M114 168l-4 28M140 168l5 28" stroke="#1e293b" stroke-width="8" stroke-linecap="round"/>
+      <rect x="110" y="122" width="36" height="48" rx="14" fill="#1e4fa3"/>
+      <path d="M142 135l28 9" stroke="#fcd5b5" stroke-width="9" stroke-linecap="round"/>
+      <circle cx="128" cy="94" r="22" fill="#fcd5b5"/>
+      <path d="M106 92c1-16 11-25 23-25 14 0 22 9 23 22-10-4-20-3-30 3-6 4-11 4-16 0z" fill="#1e293b"/>
+      <circle cx="121" cy="96" r="2.6" fill="#0f172a"/>
+      <circle cx="135" cy="96" r="2.6" fill="#0f172a"/>
+      <circle cx="116" cy="102" r="4" fill="#fda4af" opacity="0.55"/>
+      <circle cx="140" cy="102" r="4" fill="#fda4af" opacity="0.55"/>
+      <path d="M122 104q6 7 12 0" fill="none" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round"/>
+    </g>
+    <g>
+      <path d="M164 108h19l26 70h112" fill="none" stroke="#f27d16" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M185 122h154l-16 50H200z" fill="none" stroke="url(#cartBlueHeader)" stroke-width="8" stroke-linejoin="round"/>
+      <path d="M194 147h136M225 122l4 50M261 122l2 50M297 122l-3 50" stroke="#1e4fa3" stroke-width="5.5"/>
+      <circle cx="222" cy="192" r="11" fill="#ffffff" stroke="#f27d16" stroke-width="6.5"/>
+      <circle cx="298" cy="192" r="11" fill="#ffffff" stroke="#f27d16" stroke-width="6.5"/>
+    </g>
+    <g>
+      <ellipse cx="364" cy="198" rx="22" ry="6" fill="#e2e8f0"/>
+      <path d="M350 168l-4 28M376 168l5 28" stroke="#1e293b" stroke-width="8" stroke-linecap="round"/>
+      <rect x="346" y="123" width="36" height="47" rx="14" fill="#147d45"/>
+      <path d="M350 135l-25 9" stroke="#fcd5b5" stroke-width="9" stroke-linecap="round"/>
+      <circle cx="364" cy="96" r="21" fill="#fcd5b5"/>
+      <circle cx="344" cy="84" r="7" fill="#451a03"/>
+      <circle cx="384" cy="84" r="7" fill="#451a03"/>
+      <path d="M343 94c1-15 10-24 21-24s20 9 21 22c-10-4-20-3-29 3-5 3-9 2-13-1z" fill="#451a03"/>
+      <circle cx="357" cy="98" r="2.6" fill="#0f172a"/>
+      <circle cx="371" cy="98" r="2.6" fill="#0f172a"/>
+      <circle cx="352" cy="104" r="4" fill="#fda4af" opacity="0.55"/>
+      <circle cx="376" cy="104" r="4" fill="#fda4af" opacity="0.55"/>
+      <path d="M358 106q6 7 12 0" fill="none" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round"/>
+    </g>
+    <text x="240" y="232" text-anchor="middle" font-family="Arial, sans-serif" font-size="31" font-weight="700">
+      <tspan fill="#1e4fa3">DS</tspan><tspan fill="#f27d16" dx="16">SUPER MARKET</tspan>
+    </text>
+    <text x="240" y="254" text-anchor="middle" font-family="Arial, sans-serif" font-size="11" font-weight="600" fill="#475569" letter-spacing="2.4">
+      FIND YOUR GROCERY NEEDS
+    </text>
+  </svg>
+</div>
 <h2>DS SUPER MARKET</h2>
 <p>Management System</p>
 <p id="connectionStatus">Please login</p>
@@ -514,13 +646,69 @@ async function confirmSale(){
  finally{savingSale=false;document.getElementById("confirmSaleBtn").disabled=false;}
 }
 
+function getPrintLogoMarkup(){
+ return `<svg width="240" height="135" viewBox="0 0 480 270" xmlns="http://www.w3.org/2000/svg" style="display:block;margin:0 auto 6px">
+  <rect width="480" height="270" rx="18" fill="#ffffff" stroke="#e2e8f0"/>
+  <g>
+    <path d="M196 122c-9-23-4-47 9-54 8-4 17 2 20 14 4 16 1 31-5 40z" fill="#f59e0b"/>
+    <path d="M226 122V88c0-6 5-9 9-13v-9h14v9c4 4 9 7 9 13v34z" fill="#2563eb"/>
+    <path d="M258 122l8-34c1-5 9-5 10 0l4 34z" fill="#f97316"/>
+    <circle cx="190" cy="117" r="13" fill="#fbbf24"/>
+    <circle cx="216" cy="120" r="12" fill="#ef4444"/>
+    <path d="M216 107c2-6 8-8 12-7-2 5-6 8-12 7z" fill="#4d7c0f"/>
+    <path d="M270 122c-6-17 4-33 16-36 4 11 2 23-5 32 7-11 17-15 25-11-2 12-11 22-23 26z" fill="#22c55e"/>
+  </g>
+  <g>
+    <ellipse cx="128" cy="198" rx="22" ry="6" fill="#e2e8f0"/>
+    <path d="M114 168l-4 28M140 168l5 28" stroke="#1e293b" stroke-width="8" stroke-linecap="round"/>
+    <rect x="110" y="122" width="36" height="48" rx="14" fill="#1e4fa3"/>
+    <path d="M142 135l28 9" stroke="#fcd5b5" stroke-width="9" stroke-linecap="round"/>
+    <circle cx="128" cy="94" r="22" fill="#fcd5b5"/>
+    <path d="M106 92c1-16 11-25 23-25 14 0 22 9 23 22-10-4-20-3-30 3-6 4-11 4-16 0z" fill="#1e293b"/>
+    <circle cx="121" cy="96" r="2.6" fill="#0f172a"/>
+    <circle cx="135" cy="96" r="2.6" fill="#0f172a"/>
+    <circle cx="116" cy="102" r="4" fill="#fda4af" opacity="0.55"/>
+    <circle cx="140" cy="102" r="4" fill="#fda4af" opacity="0.55"/>
+    <path d="M122 104q6 7 12 0" fill="none" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round"/>
+  </g>
+  <g>
+    <path d="M164 108h19l26 70h112" fill="none" stroke="#f27d16" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M185 122h154l-16 50H200z" fill="none" stroke="#1e4fa3" stroke-width="8" stroke-linejoin="round"/>
+    <path d="M194 147h136M225 122l4 50M261 122l2 50M297 122l-3 50" stroke="#1e4fa3" stroke-width="5.5"/>
+    <circle cx="222" cy="192" r="11" fill="#ffffff" stroke="#f27d16" stroke-width="6.5"/>
+    <circle cx="298" cy="192" r="11" fill="#ffffff" stroke="#f27d16" stroke-width="6.5"/>
+  </g>
+  <g>
+    <ellipse cx="364" cy="198" rx="22" ry="6" fill="#e2e8f0"/>
+    <path d="M350 168l-4 28M376 168l5 28" stroke="#1e293b" stroke-width="8" stroke-linecap="round"/>
+    <rect x="346" y="123" width="36" height="47" rx="14" fill="#147d45"/>
+    <path d="M350 135l-25 9" stroke="#fcd5b5" stroke-width="9" stroke-linecap="round"/>
+    <circle cx="364" cy="96" r="21" fill="#fcd5b5"/>
+    <circle cx="344" cy="84" r="7" fill="#451a03"/>
+    <circle cx="384" cy="84" r="7" fill="#451a03"/>
+    <path d="M343 94c1-15 10-24 21-24s20 9 21 22c-10-4-20-3-29 3-5 3-9 2-13-1z" fill="#451a03"/>
+    <circle cx="357" cy="98" r="2.6" fill="#0f172a"/>
+    <circle cx="371" cy="98" r="2.6" fill="#0f172a"/>
+    <circle cx="352" cy="104" r="4" fill="#fda4af" opacity="0.55"/>
+    <circle cx="376" cy="104" r="4" fill="#fda4af" opacity="0.55"/>
+    <path d="M358 106q6 7 12 0" fill="none" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round"/>
+  </g>
+  <text x="240" y="232" text-anchor="middle" font-family="Arial, sans-serif" font-size="31" font-weight="700">
+    <tspan fill="#1e4fa3">DS</tspan><tspan fill="#f27d16" dx="16">SUPER MARKET</tspan>
+  </text>
+  <text x="240" y="254" text-anchor="middle" font-family="Arial, sans-serif" font-size="11" font-weight="600" fill="#475569" letter-spacing="2.4">
+    FIND YOUR GROCERY NEEDS
+  </text>
+ </svg>`;
+}
+
 function printBill(){
  if(!cart.length){alert("No items in bill");return;}
  let total=0;
  const rows=cart.map(item=>{const line=item.qty*item.price;total+=line;return `<tr><td>${escapeHTML(item.name)}</td><td>${item.qty}</td><td>${money(item.price)}</td><td>${money(line)}</td></tr>`;}).join("");
  const w=window.open("","_blank");
  if(!w){alert("Allow pop-ups to print");return;}
- w.document.write(`<html><head><title>DS SUPER MARKET BILL</title><style>body{font-family:Arial;padding:20px}h2{text-align:center}table{width:100%;border-collapse:collapse}td,th{border:1px solid #777;padding:8px;text-align:left}</style></head><body><h2>DS SUPER MARKET</h2><p>Date: ${new Date().toLocaleString()}</p><table><tr><th>Product</th><th>Qty</th><th>Price</th><th>Total</th></tr>${rows}</table><h3>Grand Total: ${money(total)}</h3><p>Thank you!</p></body></html>`);
+ w.document.write(`<html><head><title>DS SUPER MARKET BILL</title><style>body{font-family:Arial;padding:20px}h2{text-align:center;margin:4px 0}table{width:100%;border-collapse:collapse}td,th{border:1px solid #777;padding:8px;text-align:left}</style></head><body>${getPrintLogoMarkup()}<h2>DS SUPER MARKET</h2><p>Date: ${new Date().toLocaleString()}</p><table><tr><th>Product</th><th>Qty</th><th>Price</th><th>Total</th></tr>${rows}</table><h3>Grand Total: ${money(total)}</h3><p>Thank you!</p></body></html>`);
  w.document.close();w.focus();w.print();
 }
 
