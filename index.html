@@ -301,7 +301,7 @@ th{background:#123c69;color:white}
 <thead><tr>
 <th>Product</th><th>Code</th><th>Description</th><th>Barcode</th>
 <th>Purchase Price</th><th>Selling Price</th><th>Expiry</th>
-<th>Location</th><th>Stock</th><th>Stock Value</th><th>Status</th>
+<th>Location</th><th>Stock</th><th>Stock Value</th><th>Status</th><th>Delete</th>
 </tr></thead>
 <tbody id="stockTable"></tbody>
 </table>
@@ -389,7 +389,7 @@ th{background:#123c69;color:white}
 <thead><tr>
 <th>Date</th><th>Receipt No.</th><th>Bill ID</th><th>Payment</th>
 <th>Items (Description)</th><th>Price</th>
-<th>Selling Total</th><th>Purchase Cost</th><th>Profit</th><th>Items</th>
+<th>Selling Total</th><th>Purchase Cost</th><th>Profit</th><th>Items</th><th>Return</th>
 </tr></thead>
 <tbody id="salesTable"></tbody>
 </table>
@@ -574,6 +574,20 @@ async function addProduct(){
  }finally{btn.disabled=false;}
 }
 
+async function deleteProduct(productId, productName){
+ if(currentRole !== "admin"){alert("Admin access only.");return;}
+ if(!db){alert("Database is not connected.");return;}
+ if(!confirm(`Delete "${productName}" from stock permanently?`))return;
+ try{
+  await db.collection("products").doc(productId).delete();
+  document.getElementById("stockStatus").className="status ok";
+  document.getElementById("stockStatus").textContent=`Deleted "${productName}" from stock.`;
+ }catch(e){
+  document.getElementById("stockStatus").className="status err";
+  document.getElementById("stockStatus").textContent="Delete error: "+e.message;
+ }
+}
+
 function loadStockReport(){
  if(currentRole !== "admin") return;
  if(!productsLoaded){document.getElementById("stockStatus").textContent="Waiting for products...";return;}
@@ -591,8 +605,9 @@ function loadStockReport(){
  <td>${money(p.purchase)}</td><td>${money(p.price)}</td>
  <td>${escapeHTML(p.expiry)}</td><td>${escapeHTML(p.location)}</td>
  <td>${p.stock}</td><td>${money(p.stock*p.purchase)}</td>
- <td class="${p.stock<=p.limit?"low":"good"}">${p.stock<=p.limit?"LOW STOCK":"OK"}</td></tr>`).join("");
- if(!products.length)document.getElementById("stockTable").innerHTML='<tr><td colspan="11">No products found.</td></tr>';
+ <td class="${p.stock<=p.limit?"low":"good"}">${p.stock<=p.limit?"LOW STOCK":"OK"}</td>
+ <td><button class="action red" onclick="deleteProduct('${escapeHTML(p.id)}','${escapeHTML(p.name)}')">Delete</button></td></tr>`).join("");
+ if(!products.length)document.getElementById("stockTable").innerHTML='<tr><td colspan="12">No products found.</td></tr>';
 }
 
 function loadBillProducts(){
@@ -757,6 +772,156 @@ async function confirmSale(){
   document.getElementById("billStatus").textContent="Sale error: "+e.message;
  }
  finally{savingSale=false;document.getElementById("confirmSaleBtn").disabled=false;}
+}
+
+async function returnSale(saleId){
+ if(currentRole !== "admin"){alert("Admin access only.");return;}
+ if(!db){alert("Database is not connected.");return;}
+ const sale = sales.find(s => s.id === saleId);
+ if(!sale){alert("Sale not found.");return;}
+ const receiptNo = String(getField(sale,["ReceiptNo","receiptNo"],buildReceiptNo(sale.id,getSaleDate(sale))));
+ const items = getSaleItems(sale);
+ if(!items.length){alert("No items in this bill to return.");return;}
+
+ const summary = items.map((it, idx) => {
+  const name = String(getField(it,["ProductName","Name","name"],"Item"));
+  const qty = Number(getField(it,["Quantity","quantity","Qty","qty"],0))||0;
+  return `${idx+1}. ${name} (Qty: ${qty})`;
+ }).join("\n");
+
+ const input = prompt(
+  `Return items for ${receiptNo} (${saleId}):\n${summary}\n\nEnter "ALL" for full return, OR itemNo:qty (example: 1:1, 2:1):`,
+  "ALL"
+ );
+ if(input === null) return;
+ const mode = input.trim().toUpperCase();
+
+ const returnPlan = new Map();
+ if(mode === "ALL"){
+  items.forEach((it, idx) => {
+   const qty = Number(getField(it,["Quantity","quantity","Qty","qty"],0))||0;
+   if(qty > 0) returnPlan.set(idx, qty);
+  });
+ }else{
+  const parts = mode.split(",").map(x => x.trim()).filter(Boolean);
+  if(!parts.length){alert("Invalid return format.");return;}
+  for(const part of parts){
+   const [idxStr, qtyStr] = part.split(":").map(x => x.trim());
+   const idx = Number(idxStr) - 1;
+   const rQty = Number(qtyStr);
+   const origQty = Number(getField(items[idx]||{},["Quantity","quantity","Qty","qty"],0))||0;
+   if(!Number.isInteger(idx) || idx < 0 || idx >= items.length || !Number.isInteger(rQty) || rQty <= 0 || rQty > origQty){
+    alert(`Invalid entry: "${part}". Check item number and quantity.`);
+    return;
+   }
+   returnPlan.set(idx, (returnPlan.get(idx)||0) + rQty);
+  }
+ }
+
+ if(!confirm(`Confirm return for ${receiptNo}? Stock will be restored and sales totals updated.`))return;
+
+ try{
+  await db.runTransaction(async transaction => {
+   const saleRef = db.collection("sales").doc(saleId);
+   const saleSnap = await transaction.get(saleRef);
+   if(!saleSnap.exists) throw new Error("Sale document not found.");
+   const sData = saleSnap.data();
+   const sItems = Array.isArray(sData.Items) ? [...sData.Items] : [];
+
+   const prodReads = [];
+   for(const [idx, rQty] of returnPlan.entries()){
+    const it = sItems[idx];
+    const pid = it && it.ProductID;
+    if(pid){
+     const pRef = db.collection("products").doc(pid);
+     const pSnap = await transaction.get(pRef);
+     prodReads.push({idx, rQty, pRef, exists: pSnap.exists, stock: pSnap.exists ? (Number(getField(pSnap.data(),["Stock","stock","Quantity","quantity","s"],0))||0) : 0});
+    }
+   }
+
+   let refundedAmount = 0;
+   let refundedCost = 0;
+   let refundedProfit = 0;
+   const returnedLogItems = [];
+
+   for(const [idx, rQty] of returnPlan.entries()){
+    const it = {...sItems[idx]};
+    const origQty = Number(it.Quantity)||0;
+    const unitPrice = Number(it.Price)||0;
+    const unitPurchase = Number(it.PurchasePrice)||0;
+    const actualReturnQty = Math.min(rQty, origQty);
+    const lineRefund = unitPrice * actualReturnQty;
+    const lineCostRefund = unitPurchase * actualReturnQty;
+    const lineProfitRefund = lineRefund - lineCostRefund;
+
+    refundedAmount += lineRefund;
+    refundedCost += lineCostRefund;
+    refundedProfit += lineProfitRefund;
+
+    const newQty = origQty - actualReturnQty;
+    it.Quantity = newQty;
+    it.Total = unitPrice * newQty;
+    it.CostTotal = unitPurchase * newQty;
+    it.Profit = it.Total - it.CostTotal;
+    sItems[idx] = it;
+
+    returnedLogItems.push({
+     ProductID: it.ProductID || "",
+     ProductName: it.ProductName || "Item",
+     ReturnedQty: actualReturnQty,
+     UnitPrice: unitPrice,
+     RefundTotal: lineRefund
+    });
+   }
+
+   for(const pr of prodReads){
+    if(pr.exists){
+     transaction.update(pr.pRef, {Stock: pr.stock + pr.rQty});
+    }
+   }
+
+   const prevGrand = Number(sData.GrandTotal)||0;
+   const prevCost = Number(sData.TotalPurchaseCost)||0;
+   const prevProfit = Number(sData.TotalProfit)||0;
+   const newGrand = Math.max(0, prevGrand - refundedAmount);
+   const newCost = Math.max(0, prevCost - refundedCost);
+   const newProfit = prevProfit - refundedProfit;
+   const remainingQty = sItems.reduce((acc, x) => acc + (Number(x.Quantity)||0), 0);
+
+   const existingReturns = Array.isArray(sData.Returns) ? sData.Returns : [];
+   const returnRecord = {
+    ReturnedAt: new Date().toISOString(),
+    By: currentUser ? currentUser.email || currentUser.uid : "admin",
+    RefundTotal: refundedAmount,
+    Items: returnedLogItems
+   };
+
+   transaction.update(saleRef, {
+    Items: sItems,
+    GrandTotal: newGrand,
+    TotalPurchaseCost: newCost,
+    TotalProfit: newProfit,
+    Status: remainingQty === 0 ? "Returned" : "Partial Return",
+    Returns: [...existingReturns, returnRecord]
+   });
+
+   const retRef = db.collection("returns").doc();
+   transaction.set(retRef, {
+    SaleId: saleId,
+    ReceiptNo: sData.ReceiptNo || receiptNo,
+    RefundTotal: refundedAmount,
+    Items: returnedLogItems,
+    CreatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    CreatedBy: currentUser ? currentUser.uid : ""
+   });
+  });
+
+  document.getElementById("salesStatus").className="status ok";
+  document.getElementById("salesStatus").textContent=`Return processed for ${receiptNo}. Stock restored.`;
+ }catch(e){
+  document.getElementById("salesStatus").className="status err";
+  document.getElementById("salesStatus").textContent="Return error: "+e.message;
+ }
 }
 
 function getPrintLogoMarkup(){
@@ -953,7 +1118,8 @@ function loadSalesReport(){
   const paymentMode=String(getField(s,["PaymentMode","paymentMode"],"Cash"));
   const itemDescription=formatItemsDescriptionOnly(s);
   const itemPrice=formatItemsPriceOnly(s);
-  rows.push({date:saleDate?.toLocaleString()||"",receiptNo,id:s.id,paymentMode,itemDescription,itemPrice,selling:saleTotal,purchase:costKnown?cost:null,profit:costKnown?saleProfit:null,items:qtyCount});
+  const statusTag=s.Status ? ` (${s.Status})` : "";
+  rows.push({date:saleDate?.toLocaleString()||"",receiptNo:receiptNo+statusTag,id:s.id,paymentMode,itemDescription,itemPrice,selling:saleTotal,purchase:costKnown?cost:null,profit:costKnown?saleProfit:null,items:qtyCount});
  });
  document.getElementById("reportSelling").textContent=money(selling);
  document.getElementById("reportPurchase").textContent=missingCost?money(purchase)+"*":money(purchase);
@@ -961,8 +1127,8 @@ function loadSalesReport(){
  document.getElementById("reportBills").textContent=filtered.length;
  document.getElementById("reportItems").textContent=items;
  document.getElementById("salesStatus").textContent=missingCost?"* Old bills without Purchase Price are excluded from purchase cost and profit totals.":"All displayed bills have purchase cost records.";
- document.getElementById("salesTable").innerHTML=rows.map(r=>`<tr><td>${escapeHTML(r.date)}</td><td>${escapeHTML(r.receiptNo)}</td><td>${escapeHTML(r.id)}</td><td>${escapeHTML(r.paymentMode)}</td><td style="min-width:200px">${escapeHTML(r.itemDescription)}</td><td style="min-width:90px">${escapeHTML(r.itemPrice)}</td><td>${money(r.selling)}</td><td>${r.purchase===null?"Not recorded":money(r.purchase)}</td><td>${r.profit===null?"Not recorded":money(r.profit)}</td><td>${r.items}</td></tr>`).join("");
- if(!rows.length)document.getElementById("salesTable").innerHTML='<tr><td colspan="10">No sales found for this period.</td></tr>';
+ document.getElementById("salesTable").innerHTML=rows.map(r=>`<tr><td>${escapeHTML(r.date)}</td><td>${escapeHTML(r.receiptNo)}</td><td>${escapeHTML(r.id)}</td><td>${escapeHTML(r.paymentMode)}</td><td style="min-width:200px">${escapeHTML(r.itemDescription)}</td><td style="min-width:90px">${escapeHTML(r.itemPrice)}</td><td>${money(r.selling)}</td><td>${r.purchase===null?"Not recorded":money(r.purchase)}</td><td>${r.profit===null?"Not recorded":money(r.profit)}</td><td>${r.items}</td><td><button class="action blue" onclick="returnSale('${escapeHTML(r.id)}')">Return</button></td></tr>`).join("");
+ if(!rows.length)document.getElementById("salesTable").innerHTML='<tr><td colspan="11">No sales found for this period.</td></tr>';
 }
 
 function downloadStockExcel(){
