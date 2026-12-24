@@ -440,6 +440,7 @@ let salesLoaded = false;
 let savingSale = false;
 
 function money(n){return (Number(n)||0).toFixed(2);}
+function num(n){return Number((Number(n)||0).toFixed(2));}
 
 function escapeHTML(value){
  return String(value??"").replace(/[&<>"']/g,function(c){
@@ -938,7 +939,7 @@ function downloadStockExcel(){
  if(currentRole !== "admin"){alert("Admin access only.");return;}
  if(typeof XLSX==="undefined"){alert("Excel library not loaded. Check internet.");return;}
  if(!products.length){alert("No products found");return;}
- const data=products.map(p=>({Product:p.name,Code:p.code,Description:p.description,Barcode:p.barcode,PurchasePrice:p.purchase,SellingPrice:p.price,Expiry:p.expiry,Location:p.location,Stock:p.stock,StockValue:p.stock*p.purchase,Status:p.stock<=p.limit?"LOW STOCK":"OK"}));
+ const data=products.map(p=>({Product:p.name,Code:p.code,Description:p.description,Barcode:p.barcode,PurchasePrice:num(p.purchase),SellingPrice:num(p.price),Expiry:p.expiry,Location:p.location,Stock:p.stock,StockValue:num(p.stock*p.purchase),Status:p.stock<=p.limit?"LOW STOCK":"OK"}));
  const ws=XLSX.utils.json_to_sheet(data),wb=XLSX.utils.book_new();
  XLSX.utils.book_append_sheet(wb,ws,"Stock Report");
  XLSX.writeFile(wb,"DS-Super-Market-Stock.xlsx");
@@ -949,34 +950,75 @@ function downloadSalesExcel(){
  if(typeof XLSX==="undefined"){alert("Excel library not loaded. Check internet.");return;}
  if(!salesLoaded){alert("Sales are still loading");return;}
  const range=getPeriodRange(currentPeriod);
- const filtered=sales.filter(s=>{const d=getSaleDate(s);return d&&d>=range.start&&d<range.end;});
- const data=filtered.map(s=>{
+ const filtered=sales
+  .filter(s=>{const d=getSaleDate(s);return d&&d>=range.start&&d<range.end;})
+  .sort((a,b)=>(getSaleDate(b)||0)-(getSaleDate(a)||0));
+
+ const summaryData=[];
+ const itemRowsData=[];
+
+ filtered.forEach(s=>{
   const d=getSaleDate(s);
-  const its=getSaleItems(s);let cost=0,profit=0,known=true,qty=0;
+  const dateStr=d?.toLocaleString()||"";
+  const receiptNo=String(getField(s,["ReceiptNo","receiptNo"],buildReceiptNo(s.id,d)));
+  const paymentMode=String(getField(s,["PaymentMode","paymentMode"],"Cash"));
+  const customerName=String(getField(s,["CustomerName","customerName"],"Walk-in Customer"));
+  const cashierName=String(getField(s,["CashierName","cashierName"],""));
+  const its=getSaleItems(s);
+  let cost=0,profit=0,known=true,qtyTotal=0;
   its.forEach(i=>{
    const q=Number(getField(i,["Quantity","quantity","Qty","qty"],0))||0;
-   const price=Number(getField(i,["Price","price"],0))||0;qty+=q;
+   const price=Number(getField(i,["Price","price"],0))||0;
+   const lineTotal=Number(getField(i,["Total","total"],q*price))||0;
+   qtyTotal+=q;
    const pp=getField(i,["PurchasePrice","purchasePrice","purchase_price"],null);
-   if(pp===null)known=false;else{cost+=Number(pp)*q;profit+=(price-Number(pp))*q;}
+   let lineCost=null,lineProfit=null;
+   if(pp===null)known=false;
+   else{
+    const pNum=Number(pp)||0;
+    lineCost=pNum*q;
+    lineProfit=lineTotal-lineCost;
+    cost+=lineCost;
+    profit+=lineProfit;
+   }
+   itemRowsData.push({
+    Date:dateStr,
+    ReceiptNo:receiptNo,
+    BillID:s.id,
+    PaymentMode:paymentMode,
+    CustomerName:customerName,
+    CashierName:cashierName,
+    Product:String(getField(i,["ProductName","Name","name"],"Item")),
+    Description:String(getField(i,["Description","description"],"" )).trim(),
+    Qty:q,
+    UnitPrice:num(price),
+    LineTotal:num(lineTotal),
+    PurchaseCost:lineCost===null?"Not recorded":num(lineCost),
+    Profit:lineProfit===null?"Not recorded":num(lineProfit)
+   });
   });
   if(s.TotalPurchaseCost!==undefined&&s.TotalProfit!==undefined){cost=Number(s.TotalPurchaseCost)||0;profit=Number(s.TotalProfit)||0;known=true;}
-  return {
-   Date:d?.toLocaleString()||"",
-   ReceiptNo:String(getField(s,["ReceiptNo","receiptNo"],buildReceiptNo(s.id,d))),
+  summaryData.push({
+   Date:dateStr,
+   ReceiptNo:receiptNo,
    BillID:s.id,
-   PaymentMode:String(getField(s,["PaymentMode","paymentMode"],"Cash")),
-   CustomerName:String(getField(s,["CustomerName","customerName"],"Walk-in Customer")),
-   CashierName:String(getField(s,["CashierName","cashierName"],"")),
+   PaymentMode:paymentMode,
+   CustomerName:customerName,
+   CashierName:cashierName,
    ItemsDescription:formatItemsDescriptionOnly(s),
    Price:formatItemsPriceOnly(s),
-   SellingTotal:Number(getField(s,["GrandTotal","grandTotal","Total"],0))||0,
-   PurchaseCost:known?cost:"Not recorded",
-   Profit:known?profit:"Not recorded",
-   Items:qty
-  };
+   SellingTotal:num(getField(s,["GrandTotal","grandTotal","Total"],0)),
+   PurchaseCost:known?num(cost):"Not recorded",
+   Profit:known?num(profit):"Not recorded",
+   Items:qtyTotal
+  });
  });
- const ws=XLSX.utils.json_to_sheet(data),wb=XLSX.utils.book_new();
- XLSX.utils.book_append_sheet(wb,ws,"Sales Report");
+
+ const wb=XLSX.utils.book_new();
+ const wsSummary=XLSX.utils.json_to_sheet(summaryData);
+ const wsItems=XLSX.utils.json_to_sheet(itemRowsData);
+ XLSX.utils.book_append_sheet(wb,wsSummary,"Sales Report");
+ XLSX.utils.book_append_sheet(wb,wsItems,"Item Wise Sales");
  XLSX.writeFile(wb,"DS-Super-Market-Sales.xlsx");
 }
 
