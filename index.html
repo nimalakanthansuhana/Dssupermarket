@@ -301,7 +301,7 @@ th{background:#123c69;color:white}
 <thead><tr>
 <th>Product</th><th>Code</th><th>Description</th><th>Barcode</th>
 <th>Purchase Price</th><th>Selling Price</th><th>Expiry</th>
-<th>Location</th><th>Stock</th><th>Stock Value</th><th>Status</th><th>Delete</th>
+<th>Location</th><th>Stock</th><th>Stock Value</th><th>Status</th><th>Edit</th><th>Delete</th>
 </tr></thead>
 <tbody id="stockTable"></tbody>
 </table>
@@ -398,6 +398,35 @@ th{background:#123c69;color:white}
 </section>
 </div>
 
+<!-- EDIT PRODUCT MODAL -->
+<div id="editProductModal" class="scanner-overlay" style="align-items:center;justify-content:center">
+  <div class="scanner-panel" style="text-align:left;max-width:520px;width:100%">
+    <h3>EDIT PRODUCT</h3>
+    <label>Product Name</label>
+    <input id="editPName">
+    <label>Product Code</label>
+    <input id="editPCode">
+    <label>Description</label>
+    <input id="editPDescription">
+    <label>Barcode</label>
+    <input id="editPBarcode">
+    <label>Purchase Price</label>
+    <input id="editPPurchase" type="number" min="0" step="any">
+    <label>Selling Price</label>
+    <input id="editPPrice" type="number" min="0" step="any">
+    <label>Expiry Date</label>
+    <input id="editPExpiry" type="date">
+    <label>Location</label>
+    <input id="editPLocation">
+    <label>Stock Quantity</label>
+    <input id="editPStock" type="number" min="0" step="1">
+    <label>Low Stock Alert Limit</label>
+    <input id="editPLimit" type="number" min="0" step="1">
+    <button class="action" id="updateProductBtn" type="button" onclick="saveEditedProduct()">UPDATE PRODUCT</button>
+    <button class="action red" type="button" onclick="closeEditProduct()">CANCEL</button>
+  </div>
+</div>
+
 <!-- PHONE CAMERA BARCODE SCANNER -->
 <div id="scannerBox" class="scanner-overlay">
   <div class="scanner-panel">
@@ -438,6 +467,7 @@ let currentPeriod = "today";
 let productsLoaded = false;
 let salesLoaded = false;
 let savingSale = false;
+let editingProductId = null;
 
 function money(n){return (Number(n)||0).toFixed(2);}
 function num(n){return Number((Number(n)||0).toFixed(2));}
@@ -574,6 +604,72 @@ async function addProduct(){
  }finally{btn.disabled=false;}
 }
 
+function openEditProduct(productId){
+ if(currentRole !== "admin"){alert("Admin access only.");return;}
+ const p = products.find(x => x.id === productId);
+ if(!p){alert("Product not found.");return;}
+ editingProductId = productId;
+ document.getElementById("editPName").value = p.name;
+ document.getElementById("editPCode").value = p.code;
+ document.getElementById("editPDescription").value = p.description;
+ document.getElementById("editPBarcode").value = p.barcode;
+ document.getElementById("editPPurchase").value = p.purchase;
+ document.getElementById("editPPrice").value = p.price;
+ document.getElementById("editPExpiry").value = p.expiry;
+ document.getElementById("editPLocation").value = p.location;
+ document.getElementById("editPStock").value = p.stock;
+ document.getElementById("editPLimit").value = p.limit;
+ document.getElementById("editProductModal").style.display = "flex";
+}
+
+function closeEditProduct(){
+ editingProductId = null;
+ document.getElementById("editProductModal").style.display = "none";
+}
+
+async function saveEditedProduct(){
+ if(currentRole !== "admin"){alert("Admin access only.");return;}
+ if(!db || !editingProductId){alert("Database or product missing.");return;}
+
+ const name = document.getElementById("editPName").value.trim();
+ const purchase = Number(document.getElementById("editPPurchase").value);
+ const price = Number(document.getElementById("editPPrice").value);
+ const stock = Number(document.getElementById("editPStock").value);
+ const limit = Number(document.getElementById("editPLimit").value);
+
+ if(!name){alert("Enter Product Name");return;}
+ if(!Number.isFinite(purchase)||purchase<0||!Number.isFinite(price)||price<0||
+    !Number.isInteger(stock)||stock<0||!Number.isInteger(limit)||limit<0){
+  alert("Enter valid numbers. Stock and alert limit must be whole numbers.");
+  return;
+ }
+
+ const btn = document.getElementById("updateProductBtn");
+ btn.disabled = true;
+ try{
+  await db.collection("products").doc(editingProductId).update({
+   Name: name,
+   Code: document.getElementById("editPCode").value.trim(),
+   Description: document.getElementById("editPDescription").value.trim(),
+   Barcode: document.getElementById("editPBarcode").value.trim(),
+   PurchasePrice: purchase,
+   Price: price,
+   ExpiryDate: document.getElementById("editPExpiry").value,
+   Location: document.getElementById("editPLocation").value.trim(),
+   Stock: stock,
+   LowStockLimit: limit,
+   updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+  });
+  document.getElementById("stockStatus").className = "status ok";
+  document.getElementById("stockStatus").textContent = `Updated "${name}" successfully.`;
+  closeEditProduct();
+ }catch(e){
+  alert("Update error: " + e.message);
+ }finally{
+  btn.disabled = false;
+ }
+}
+
 async function deleteProduct(productId, productName){
  if(currentRole !== "admin"){alert("Admin access only.");return;}
  if(!db){alert("Database is not connected.");return;}
@@ -606,8 +702,9 @@ function loadStockReport(){
  <td>${escapeHTML(p.expiry)}</td><td>${escapeHTML(p.location)}</td>
  <td>${p.stock}</td><td>${money(p.stock*p.purchase)}</td>
  <td class="${p.stock<=p.limit?"low":"good"}">${p.stock<=p.limit?"LOW STOCK":"OK"}</td>
+ <td><button class="action blue" onclick="openEditProduct('${escapeHTML(p.id)}')">Edit</button></td>
  <td><button class="action red" onclick="deleteProduct('${escapeHTML(p.id)}','${escapeHTML(p.name)}')">Delete</button></td></tr>`).join("");
- if(!products.length)document.getElementById("stockTable").innerHTML='<tr><td colspan="12">No products found.</td></tr>';
+ if(!products.length)document.getElementById("stockTable").innerHTML='<tr><td colspan="13">No products found.</td></tr>';
 }
 
 function loadBillProducts(){
