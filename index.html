@@ -881,7 +881,7 @@ function formatItemsDescriptionOnly(sale){
  if(!its.length)return "-";
  return its.map(i=>{
   const name=String(getField(i,["ProductName","Name","name"],"Item"));
-  const desc=String(getField(i,["Description","description"],"" )).trim();
+  const desc=String(getField(i,["Description","description"],"")).trim();
   const qty=Number(getField(i,["Quantity","quantity","Qty","qty"],0))||0;
   const descPart=desc?` (${desc})`:"";
   return `${name}${descPart} | Qty: ${qty}`;
@@ -954,7 +954,7 @@ function downloadSalesExcel(){
   .filter(s=>{const d=getSaleDate(s);return d&&d>=range.start&&d<range.end;})
   .sort((a,b)=>(getSaleDate(b)||0)-(getSaleDate(a)||0));
 
- const summaryData=[];
+ const reportRows=[];
  const itemRowsData=[];
 
  filtered.forEach(s=>{
@@ -964,8 +964,12 @@ function downloadSalesExcel(){
   const paymentMode=String(getField(s,["PaymentMode","paymentMode"],"Cash"));
   const customerName=String(getField(s,["CustomerName","customerName"],"Walk-in Customer"));
   const cashierName=String(getField(s,["CashierName","cashierName"],""));
+  const billTotal=num(getField(s,["GrandTotal","grandTotal","Total"],0));
   const its=getSaleItems(s);
+
   let cost=0,profit=0,known=true,qtyTotal=0;
+  const perItemEntries=[];
+
   its.forEach(i=>{
    const q=Number(getField(i,["Quantity","quantity","Qty","qty"],0))||0;
    const price=Number(getField(i,["Price","price"],0))||0;
@@ -981,43 +985,76 @@ function downloadSalesExcel(){
     cost+=lineCost;
     profit+=lineProfit;
    }
-   itemRowsData.push({
+   const prodName=String(getField(i,["ProductName","Name","name"],"Item"));
+   const prodDesc=String(getField(i,["Description","description"],"")).trim();
+
+   const baseRow={
     Date:dateStr,
     ReceiptNo:receiptNo,
     BillID:s.id,
     PaymentMode:paymentMode,
     CustomerName:customerName,
     CashierName:cashierName,
-    Product:String(getField(i,["ProductName","Name","name"],"Item")),
-    Description:String(getField(i,["Description","description"],"" )).trim(),
+    Product:prodName,
+    Description:prodDesc,
     Qty:q,
     UnitPrice:num(price),
     LineTotal:num(lineTotal),
     PurchaseCost:lineCost===null?"Not recorded":num(lineCost),
     Profit:lineProfit===null?"Not recorded":num(lineProfit)
+   };
+
+   itemRowsData.push(baseRow);
+   perItemEntries.push(baseRow);
+  });
+
+  if(s.TotalPurchaseCost!==undefined&&s.TotalProfit!==undefined){
+   cost=Number(s.TotalPurchaseCost)||0;
+   profit=Number(s.TotalProfit)||0;
+   known=true;
+  }
+
+  if(!perItemEntries.length){
+   reportRows.push({
+    Date:dateStr,
+    ReceiptNo:receiptNo,
+    BillID:s.id,
+    PaymentMode:paymentMode,
+    CustomerName:customerName,
+    CashierName:cashierName,
+    Product:"-",
+    Description:"",
+    Qty:0,
+    UnitPrice:0,
+    LineTotal:0,
+    PurchaseCost:known?num(cost):"Not recorded",
+    Profit:known?num(profit):"Not recorded",
+    BillTotal:billTotal,
+    BillItemsCount:0
    });
-  });
-  if(s.TotalPurchaseCost!==undefined&&s.TotalProfit!==undefined){cost=Number(s.TotalPurchaseCost)||0;profit=Number(s.TotalProfit)||0;known=true;}
-  summaryData.push({
-   Date:dateStr,
-   ReceiptNo:receiptNo,
-   BillID:s.id,
-   PaymentMode:paymentMode,
-   CustomerName:customerName,
-   CashierName:cashierName,
-   ItemsDescription:formatItemsDescriptionOnly(s),
-   Price:formatItemsPriceOnly(s),
-   SellingTotal:num(getField(s,["GrandTotal","grandTotal","Total"],0)),
-   PurchaseCost:known?num(cost):"Not recorded",
-   Profit:known?num(profit):"Not recorded",
-   Items:qtyTotal
-  });
+  }else{
+   perItemEntries.forEach((entry,idx)=>{
+    reportRows.push({
+     ...entry,
+     BillTotal:idx===0?billTotal:"",
+     BillItemsCount:idx===0?qtyTotal:""
+    });
+   });
+  }
  });
 
  const wb=XLSX.utils.book_new();
- const wsSummary=XLSX.utils.json_to_sheet(summaryData);
+ const wsReport=XLSX.utils.json_to_sheet(reportRows);
  const wsItems=XLSX.utils.json_to_sheet(itemRowsData);
- XLSX.utils.book_append_sheet(wb,wsSummary,"Sales Report");
+
+ const colWidths=[
+  {wch:20},{wch:22},{wch:24},{wch:12},{wch:18},{wch:24},
+  {wch:28},{wch:24},{wch:8},{wch:12},{wch:12},{wch:14},{wch:12},{wch:14},{wch:14}
+ ];
+ wsReport["!cols"]=colWidths;
+ wsItems["!cols"]=colWidths.slice(0,13);
+
+ XLSX.utils.book_append_sheet(wb,wsReport,"Sales Report");
  XLSX.utils.book_append_sheet(wb,wsItems,"Item Wise Sales");
  XLSX.writeFile(wb,"DS-Super-Market-Sales.xlsx");
 }
