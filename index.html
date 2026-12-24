@@ -388,7 +388,7 @@ th{background:#123c69;color:white}
 <table>
 <thead><tr>
 <th>Date</th><th>Receipt No.</th><th>Bill ID</th><th>Payment</th>
-<th>Items (Description &amp; Price)</th>
+<th>Items (Description)</th><th>Price</th>
 <th>Selling Total</th><th>Purchase Cost</th><th>Profit</th><th>Items</th>
 </tr></thead>
 <tbody id="salesTable"></tbody>
@@ -875,16 +875,24 @@ function getSaleItems(sale){
  return Array.isArray(items)?items:[];
 }
 
-function formatItemsWithPrice(sale){
+function formatItemsDescriptionOnly(sale){
  const its=getSaleItems(sale);
  if(!its.length)return "-";
  return its.map(i=>{
   const name=String(getField(i,["ProductName","Name","name"],"Item"));
   const desc=String(getField(i,["Description","description"],"" )).trim();
   const qty=Number(getField(i,["Quantity","quantity","Qty","qty"],0))||0;
-  const price=Number(getField(i,["Price","price"],0))||0;
   const descPart=desc?` (${desc})`:"";
-  return `${name}${descPart} | Qty: ${qty} | Price: ${money(price)}`;
+  return `${name}${descPart} | Qty: ${qty}`;
+ }).join(" ; ");
+}
+
+function formatItemsPriceOnly(sale){
+ const its=getSaleItems(sale);
+ if(!its.length)return "-";
+ return its.map(i=>{
+  const price=Number(getField(i,["Price","price"],0))||0;
+  return money(price);
  }).join(" ; ");
 }
 
@@ -912,8 +920,9 @@ function loadSalesReport(){
   const saleDate=getSaleDate(s);
   const receiptNo=String(getField(s,["ReceiptNo","receiptNo"],buildReceiptNo(s.id,saleDate)));
   const paymentMode=String(getField(s,["PaymentMode","paymentMode"],"Cash"));
-  const itemDetails=formatItemsWithPrice(s);
-  rows.push({date:saleDate?.toLocaleString()||"",receiptNo,id:s.id,paymentMode,itemDetails,selling:saleTotal,purchase:costKnown?cost:null,profit:costKnown?saleProfit:null,items:qtyCount});
+  const itemDescription=formatItemsDescriptionOnly(s);
+  const itemPrice=formatItemsPriceOnly(s);
+  rows.push({date:saleDate?.toLocaleString()||"",receiptNo,id:s.id,paymentMode,itemDescription,itemPrice,selling:saleTotal,purchase:costKnown?cost:null,profit:costKnown?saleProfit:null,items:qtyCount});
  });
  document.getElementById("reportSelling").textContent=money(selling);
  document.getElementById("reportPurchase").textContent=missingCost?money(purchase)+"*":money(purchase);
@@ -921,8 +930,8 @@ function loadSalesReport(){
  document.getElementById("reportBills").textContent=filtered.length;
  document.getElementById("reportItems").textContent=items;
  document.getElementById("salesStatus").textContent=missingCost?"* Old bills without Purchase Price are excluded from purchase cost and profit totals.":"All displayed bills have purchase cost records.";
- document.getElementById("salesTable").innerHTML=rows.map(r=>`<tr><td>${escapeHTML(r.date)}</td><td>${escapeHTML(r.receiptNo)}</td><td>${escapeHTML(r.id)}</td><td>${escapeHTML(r.paymentMode)}</td><td style="min-width:220px">${escapeHTML(r.itemDetails)}</td><td>${money(r.selling)}</td><td>${r.purchase===null?"Not recorded":money(r.purchase)}</td><td>${r.profit===null?"Not recorded":money(r.profit)}</td><td>${r.items}</td></tr>`).join("");
- if(!rows.length)document.getElementById("salesTable").innerHTML='<tr><td colspan="9">No sales found for this period.</td></tr>';
+ document.getElementById("salesTable").innerHTML=rows.map(r=>`<tr><td>${escapeHTML(r.date)}</td><td>${escapeHTML(r.receiptNo)}</td><td>${escapeHTML(r.id)}</td><td>${escapeHTML(r.paymentMode)}</td><td style="min-width:200px">${escapeHTML(r.itemDescription)}</td><td style="min-width:90px">${escapeHTML(r.itemPrice)}</td><td>${money(r.selling)}</td><td>${r.purchase===null?"Not recorded":money(r.purchase)}</td><td>${r.profit===null?"Not recorded":money(r.profit)}</td><td>${r.items}</td></tr>`).join("");
+ if(!rows.length)document.getElementById("salesTable").innerHTML='<tr><td colspan="10">No sales found for this period.</td></tr>';
 }
 
 function downloadStockExcel(){
@@ -958,7 +967,8 @@ function downloadSalesExcel(){
    PaymentMode:String(getField(s,["PaymentMode","paymentMode"],"Cash")),
    CustomerName:String(getField(s,["CustomerName","customerName"],"Walk-in Customer")),
    CashierName:String(getField(s,["CashierName","cashierName"],"")),
-   ItemDetails:formatItemsWithPrice(s),
+   ItemsDescription:formatItemsDescriptionOnly(s),
+   Price:formatItemsPriceOnly(s),
    SellingTotal:Number(getField(s,["GrandTotal","grandTotal","Total"],0))||0,
    PurchaseCost:known?cost:"Not recorded",
    Profit:known?profit:"Not recorded",
