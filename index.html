@@ -455,7 +455,15 @@ function getField(data,names,defaultValue){
  return defaultValue;
 }
 
+function formatCode(prefix, seqNumber){
+ const n = Math.max(1, Number(seqNumber) || 1);
+ return `${prefix}${String(n).padStart(3, "0")}`;
+}
+
 function buildReceiptNo(docId, dateObj){
+ if(typeof docId === "string" && /^BI\d{3,}$/i.test(docId)){
+  return "RE" + docId.slice(2).toUpperCase();
+ }
  const d = dateObj instanceof Date && !isNaN(dateObj.getTime()) ? dateObj : new Date();
  const y = d.getFullYear();
  const m = String(d.getMonth()+1).padStart(2,"0");
@@ -658,9 +666,7 @@ async function confirmSale(){
  document.getElementById("confirmSaleBtn").disabled=true;
  document.getElementById("billStatus").textContent="Saving sale...";
 
- const saleRef=db.collection("sales").doc();
  const soldDate=new Date();
- const receiptNo=buildReceiptNo(saleRef.id,soldDate);
  const paymentMode=document.getElementById("billPaymentMode").value || "Cash";
  const customerName=document.getElementById("billCustomer").value.trim() || "Walk-in Customer";
  const cashierName=document.getElementById("billCashier").value.trim() || getDefaultCashierName();
@@ -668,13 +674,31 @@ async function confirmSale(){
 
  try{
   let grandTotalSaved=0;
+  let billIdSaved="";
+  let receiptNoSaved="";
+
   await db.runTransaction(async transaction=>{
+   const counterRef=db.collection("counters").doc("sales");
+   const counterSnap=await transaction.get(counterRef);
+   const currentSeq=counterSnap.exists ? (Number(counterSnap.data().lastSeq)||0) : 0;
+   const nextSeq=currentSeq+1;
+
+   const receiptNo=formatCode("RE",nextSeq);
+   const billId=formatCode("BI",nextSeq);
+   const saleRef=db.collection("sales").doc(billId);
+
+   const productReads=[];
+   for(const item of itemsToSell){
+    const ref=db.collection("products").doc(item.id);
+    const snap=await transaction.get(ref);
+    if(!snap.exists)throw new Error("Product not found: "+item.name);
+    productReads.push({item,ref,data:snap.data()});
+   }
+
    let grand=0,totalPurchaseCost=0,totalProfit=0;
    const savedItems=[],updates=[];
-   for(const item of itemsToSell){
-    const ref=db.collection("products").doc(item.id),snap=await transaction.get(ref);
-    if(!snap.exists)throw new Error("Product not found: "+item.name);
-    const data=snap.data();
+
+   for(const {item,ref,data} of productReads){
     const currentStock=Number(getField(data,["Stock","stock","Quantity","quantity","OpeningStock","openingStock","s"],0))||0;
     if(currentStock<item.qty)throw new Error("Not enough stock for "+item.name+". Available: "+currentStock);
     const price=Number(item.price),purchasePrice=Number(getField(data,["PurchasePrice","purchasePrice","purchase_price"],0))||0;
@@ -687,11 +711,17 @@ async function confirmSale(){
     });
     updates.push({ref:ref,newStock:currentStock-item.qty});
    }
+
    grandTotalSaved=grand;
+   billIdSaved=billId;
+   receiptNoSaved=receiptNo;
+
+   transaction.set(counterRef,{lastSeq:nextSeq,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
    updates.forEach(update=>transaction.update(update.ref,{Stock:update.newStock}));
    transaction.set(saleRef,{
-    BillId:saleRef.id,
+    BillId:billId,
     ReceiptNo:receiptNo,
+    SeqNo:nextSeq,
     PaymentMode:paymentMode,
     CustomerName:customerName,
     CashierName:cashierName,
@@ -702,8 +732,8 @@ async function confirmSale(){
   });
 
   lastCompletedBill={
-   billId:saleRef.id,
-   receiptNo:receiptNo,
+   billId:billIdSaved,
+   receiptNo:receiptNoSaved,
    dateText:soldDate.toLocaleString(),
    paymentMode:paymentMode,
    customerName:customerName,
@@ -714,7 +744,7 @@ async function confirmSale(){
 
   cart=[];renderBill();
   document.getElementById("billStatus").className="status ok";
-  document.getElementById("billStatus").textContent=`Sale saved! Receipt No: ${receiptNo} | Bill ID: ${saleRef.id} | ${paymentMode}`;
+  document.getElementById("billStatus").textContent=`Sale saved! Receipt No: ${receiptNoSaved} | Bill ID: ${billIdSaved} | ${paymentMode}`;
   document.getElementById("billCustomer").value="";
   document.getElementById("billProduct").value="";
   document.getElementById("availableStock").textContent="0";
@@ -789,7 +819,7 @@ function printBill(){
  const sourceBill = cart.length
   ? {
       billId: "PREVIEW (Confirm Sale to save)",
-      receiptNo: buildReceiptNo("DRAFT", new Date()),
+      receiptNo: "RE-DRAFT",
       dateText: new Date().toLocaleString(),
       paymentMode: document.getElementById("billPaymentMode").value || "Cash",
       customerName: document.getElementById("billCustomer").value.trim() || "Walk-in Customer",
@@ -961,6 +991,7 @@ function downloadSalesExcel(){
   const d=getSaleDate(s);
   const dateStr=d?.toLocaleString()||"";
   const receiptNo=String(getField(s,["ReceiptNo","receiptNo"],buildReceiptNo(s.id,d)));
+  const billId=String(getField(s,["BillId","billId"],s.id));
   const paymentMode=String(getField(s,["PaymentMode","paymentMode"],"Cash"));
   const customerName=String(getField(s,["CustomerName","customerName"],"Walk-in Customer"));
   const cashierName=String(getField(s,["CashierName","cashierName"],""));
@@ -991,7 +1022,7 @@ function downloadSalesExcel(){
    const baseRow={
     Date:dateStr,
     ReceiptNo:receiptNo,
-    BillID:s.id,
+    BillID:billId,
     PaymentMode:paymentMode,
     CustomerName:customerName,
     CashierName:cashierName,
@@ -1018,7 +1049,7 @@ function downloadSalesExcel(){
    reportRows.push({
     Date:dateStr,
     ReceiptNo:receiptNo,
-    BillID:s.id,
+    BillID:billId,
     PaymentMode:paymentMode,
     CustomerName:customerName,
     CashierName:cashierName,
@@ -1048,7 +1079,7 @@ function downloadSalesExcel(){
  const wsItems=XLSX.utils.json_to_sheet(itemRowsData);
 
  const colWidths=[
-  {wch:20},{wch:22},{wch:24},{wch:12},{wch:18},{wch:24},
+  {wch:20},{wch:14},{wch:14},{wch:12},{wch:18},{wch:24},
   {wch:28},{wch:24},{wch:8},{wch:12},{wch:12},{wch:14},{wch:12},{wch:14},{wch:14}
  ];
  wsReport["!cols"]=colWidths;
