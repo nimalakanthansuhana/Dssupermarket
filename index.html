@@ -60,7 +60,7 @@ th{background:#123c69;color:white}
 .login-step{display:none}
 .login-step.active{display:block}
 .bill-meta-grid{display:grid;grid-template-columns:1fr;gap:8px}
-@media(min-width:700px){.summary{grid-template-columns:repeat(4,1fr)}.bill-meta-grid{grid-template-columns:repeat(3,1fr)}}
+@media(min-width:700px){.summary{grid-template-columns:repeat(4,1fr)}.bill-meta-grid{grid-template-columns:repeat(4,1fr)}}
 @media(max-width:380px){
  nav button{font-size:10px;padding:10px 2px}
  .periods button{font-size:11px}
@@ -70,7 +70,7 @@ th{background:#123c69;color:white}
 
 <body>
 
-<!-- LOGIN SCREEN (Firebase Auth + Role Check + Optional OTP Verification) -->
+<!-- LOGIN SCREEN -->
 <div id="loginScreen" style="position:fixed;inset:0;z-index:10000;background:#f1f3f6;display:flex;align-items:center;justify-content:center;padding:18px;overflow:auto">
   <div class="card" style="width:100%;max-width:420px">
     <div style="text-align:center;margin-bottom:6px">
@@ -311,56 +311,70 @@ th{background:#123c69;color:white}
 
 <section id="billing" class="section">
 <div class="card">
-<h3>NEW BILL</h3>
-<button class="action blue" type="button" onclick="startScanner('billing')">SCAN PRODUCT BARCODE</button>
+<h3 id="lblNewBill">NEW BILL</h3>
+<button id="btnScanBill" class="action blue" type="button" onclick="startScanner('billing')">SCAN PRODUCT BARCODE</button>
 
 <div class="bill-meta-grid">
   <div>
-    <label for="billCustomer">Customer Name</label>
+    <label id="lblCustomer" for="billCustomer">Customer Name</label>
     <input id="billCustomer" placeholder="Walk-in Customer">
   </div>
   <div>
-    <label for="billCashier">Cashier Name</label>
+    <label id="lblCashier" for="billCashier">Cashier Name</label>
     <input id="billCashier" placeholder="Counter 1 / Cashier">
   </div>
   <div>
-    <label for="billPaymentMode">Payment Mode</label>
+    <label id="lblPaymentMode" for="billPaymentMode">Payment Mode</label>
     <select id="billPaymentMode">
       <option value="Cash">Cash</option>
       <option value="Card">Card</option>
       <option value="Online">Online</option>
     </select>
   </div>
+  <div>
+    <label id="lblPrintLang" for="billPrintLang">Language / மொழி</label>
+    <select id="billPrintLang" onchange="applyBillingLanguage()">
+      <option value="en">English</option>
+      <option value="ta">தமிழ் (Tamil)</option>
+    </select>
+  </div>
 </div>
 
-<label>Select Product</label>
+<label id="lblSelectProduct">Select Product</label>
 <select id="billProduct" onchange="selectBillProduct()">
 <option value="">Select Product</option>
 </select>
 
-<p>Available Stock: <strong id="availableStock">0</strong></p>
-<label>Description</label>
+<p><span id="lblAvailableStock">Available Stock</span>: <strong id="availableStock">0</strong></p>
+<label id="lblDescription">Description</label>
 <input id="billDescription" readonly>
-<label>Quantity</label>
+<label id="lblQty">Quantity</label>
 <input id="billQty" type="number" min="1" step="1" value="1" oninput="calculateItemTotal()">
-<label>Selling Price</label>
+<label id="lblPrice">Selling Price</label>
 <input id="billPrice" type="number" min="0" step="any" oninput="calculateItemTotal()">
-<p>Total Price: <strong id="itemTotal">0.00</strong></p>
-<button class="action" onclick="addToBill()">ADD TO BILL</button>
+<p><span id="lblItemTotal">Total Price</span>: <strong id="itemTotal">0.00</strong></p>
+<button id="btnAddToBill" class="action" onclick="addToBill()">ADD TO BILL</button>
 </div>
 
 <div class="card">
-<h3>BILL ITEMS</h3>
+<h3 id="lblBillItems">BILL ITEMS</h3>
 <div class="tablewrap">
 <table>
-<thead><tr><th>Product</th><th>Description</th><th>Qty</th><th>Price</th><th>Total</th><th>Remove</th></tr></thead>
+<thead><tr>
+<th id="thBillProduct">Product</th>
+<th id="thBillDesc">Description</th>
+<th id="thBillQty">Qty</th>
+<th id="thBillPrice">Price</th>
+<th id="thBillTotal">Total</th>
+<th id="thBillRemove">Remove</th>
+</tr></thead>
 <tbody id="billTable"></tbody>
 </table>
 </div>
-<p class="total">GRAND TOTAL: <span id="grandTotal">0.00</span></p>
+<p class="total"><span id="lblGrandTotal">GRAND TOTAL</span>: <span id="grandTotal">0.00</span></p>
 <button class="action" id="confirmSaleBtn" onclick="confirmSale()">CONFIRM SALE</button>
-<button class="action blue" onclick="printBill()">PRINT BILL</button>
-<button class="action red" onclick="clearBill()">CLEAR BILL</button>
+<button class="action blue" id="btnPrintBill" onclick="printBill()">PRINT BILL</button>
+<button class="action red" id="btnClearBill" onclick="clearBill()">CLEAR BILL</button>
 <p id="billStatus" class="status"></p>
 </div>
 </section>
@@ -469,6 +483,150 @@ let salesLoaded = false;
 let savingSale = false;
 let editingProductId = null;
 
+const BILL_UI = {
+  en: {
+    newBill: "NEW BILL",
+    scan: "SCAN PRODUCT BARCODE",
+    customer: "Customer Name",
+    customerPh: "Walk-in Customer",
+    cashier: "Cashier Name",
+    cashierPh: "Counter 1 / Cashier",
+    paymentMode: "Payment Mode",
+    payCash: "Cash",
+    payCard: "Card",
+    payOnline: "Online",
+    lang: "Language / மொழி",
+    selectProduct: "Select Product",
+    selectProductOpt: "Select Product",
+    availableStock: "Available Stock",
+    description: "Description",
+    qty: "Quantity",
+    price: "Selling Price",
+    itemTotal: "Total Price",
+    addToBill: "ADD TO BILL",
+    billItems: "BILL ITEMS",
+    thProduct: "Product",
+    thDesc: "Description",
+    thQty: "Qty",
+    thPrice: "Price",
+    thTotal: "Total",
+    thRemove: "Remove",
+    grandTotal: "GRAND TOTAL",
+    confirmSale: "CONFIRM SALE",
+    printBill: "PRINT BILL",
+    clearBill: "CLEAR BILL",
+    alertSelectProduct: "Select a product",
+    alertQty: "Enter valid quantity",
+    alertPrice: "Enter valid selling price",
+    alertStock: "Not enough stock. Available stock: ",
+    alertEmpty: "Bill is empty",
+    alertClear: "Clear this bill?",
+    alertConfirm: "Confirm this sale?",
+    alertNoPrint: "No items in bill",
+    saving: "Saving sale...",
+    savedPrefix: "Sale saved! Receipt No: ",
+    receiptNo: "Receipt No.",
+    date: "Date",
+    billId: "Bill ID",
+    customerPrint: "Customer",
+    cashierPrint: "Cashier",
+    thanks: "Thank you! Visit Again!",
+    policy: "Return / Exchange: Items may be exchanged within 7 days with the original bill (Bill ID / Receipt No.) in undamaged condition. Opened or damaged items cannot be returned or exchanged."
+  },
+  ta: {
+    newBill: "புதிய பில்",
+    scan: "பார்கோடு ஸ்கேன் செய்",
+    customer: "வாடிக்கையாளர் பெயர்",
+    customerPh: "வழக்கமான வாடிக்கையாளர்",
+    cashier: "காசாளர் பெயர்",
+    cashierPh: "கவுண்டர் 1 / காசாளர்",
+    paymentMode: "கட்டண முறை",
+    payCash: "பணம் (Cash)",
+    payCard: "கார்டு (Card)",
+    payOnline: "ஆன்லைன் (Online)",
+    lang: "மொழி / Language",
+    selectProduct: "பொருளைத் தேர்ந்தெடுக்கவும்",
+    selectProductOpt: "பொருளைத் தேர்ந்தெடுக்கவும்",
+    availableStock: "இருப்பு அளவு",
+    description: "விவரம்",
+    qty: "அளவு",
+    price: "விற்பனை விலை",
+    itemTotal: "பொருளின் மொத்தம்",
+    addToBill: "பில்லில் சேர்",
+    billItems: "பில் பொருட்கள்",
+    thProduct: "பொருள்",
+    thDesc: "விவரம்",
+    thQty: "அளவு",
+    thPrice: "விலை",
+    thTotal: "மொத்தம்",
+    thRemove: "நீக்கு",
+    grandTotal: "மொத்தத் தொகை",
+    confirmSale: "விற்பனையை உறுதி செய்",
+    printBill: "பில் அச்சிடு",
+    clearBill: "பில்லை அழி",
+    alertSelectProduct: "ஒரு பொருளைத் தேர்ந்தெடுக்கவும்",
+    alertQty: "சரியான அளவை உள்ளிடவும்",
+    alertPrice: "சரியான விற்பனை விலையை உள்ளிடவும்",
+    alertStock: "போதுமான இருப்பு இல்லை. உள்ள இருப்பு: ",
+    alertEmpty: "பில் காலியாக உள்ளது",
+    alertClear: "இந்த பில்லை அழிக்கவா?",
+    alertConfirm: "இந்த விற்பனையை உறுதி செய்யவா?",
+    alertNoPrint: "பில்லில் பொருட்கள் இல்லை",
+    saving: "விற்பனை சேமிக்கப்படுகிறது...",
+    savedPrefix: "விற்பனை சேமிக்கப்பட்டது! ரசீது எண்: ",
+    receiptNo: "ரசீது எண்",
+    date: "தேதி",
+    billId: "பில் எண்",
+    customerPrint: "வாடிக்கையாளர்",
+    cashierPrint: "காசாளர்",
+    thanks: "நன்றி! மீண்டும் வருக!",
+    policy: "திரும்பப் பெறுதல் / மாற்றம்: 7 நாட்களுக்குள் அசல் பில் (Bill ID / Receipt No.) மற்றும் சேதமில்லாத பொருளுடன் மாற்றிக்கொள்ளலாம். திறக்கப்பட்ட / சேதமடைந்த பொருட்களுக்கு மாற்றீடு இல்லை."
+  }
+};
+
+function getBillLang(){
+ const el = document.getElementById("billPrintLang");
+ return (el && el.value === "ta") ? "ta" : "en";
+}
+
+function applyBillingLanguage(){
+ const t = BILL_UI[getBillLang()];
+ document.getElementById("lblNewBill").textContent = t.newBill;
+ document.getElementById("btnScanBill").textContent = t.scan;
+ document.getElementById("lblCustomer").textContent = t.customer;
+ document.getElementById("billCustomer").placeholder = t.customerPh;
+ document.getElementById("lblCashier").textContent = t.cashier;
+ document.getElementById("billCashier").placeholder = t.cashierPh;
+ document.getElementById("lblPaymentMode").textContent = t.paymentMode;
+ const paySel = document.getElementById("billPaymentMode");
+ if(paySel && paySel.options.length >= 3){
+  paySel.options[0].text = t.payCash;
+  paySel.options[1].text = t.payCard;
+  paySel.options[2].text = t.payOnline;
+ }
+ document.getElementById("lblPrintLang").textContent = t.lang;
+ document.getElementById("lblSelectProduct").textContent = t.selectProduct;
+ const prodSel = document.getElementById("billProduct");
+ if(prodSel && prodSel.options.length > 0) prodSel.options[0].text = t.selectProductOpt;
+ document.getElementById("lblAvailableStock").textContent = t.availableStock;
+ document.getElementById("lblDescription").textContent = t.description;
+ document.getElementById("lblQty").textContent = t.qty;
+ document.getElementById("lblPrice").textContent = t.price;
+ document.getElementById("lblItemTotal").textContent = t.itemTotal;
+ document.getElementById("btnAddToBill").textContent = t.addToBill;
+ document.getElementById("lblBillItems").textContent = t.billItems;
+ document.getElementById("thBillProduct").textContent = t.thProduct;
+ document.getElementById("thBillDesc").textContent = t.thDesc;
+ document.getElementById("thBillQty").textContent = t.thQty;
+ document.getElementById("thBillPrice").textContent = t.thPrice;
+ document.getElementById("thBillTotal").textContent = t.thTotal;
+ document.getElementById("thBillRemove").textContent = t.thRemove;
+ document.getElementById("lblGrandTotal").textContent = t.grandTotal;
+ document.getElementById("confirmSaleBtn").textContent = t.confirmSale;
+ document.getElementById("btnPrintBill").textContent = t.printBill;
+ document.getElementById("btnClearBill").textContent = t.clearBill;
+}
+
 function money(n){return (Number(n)||0).toFixed(2);}
 function num(n){return Number((Number(n)||0).toFixed(2));}
 
@@ -537,7 +695,7 @@ function showSection(section){
  target.classList.add("active");
  const ids={add:"btnAdd",stock:"btnStock",billing:"btnBill",salesReport:"btnSales"};
  document.getElementById(ids[section]).classList.add("active");
- if(section==="billing")syncDefaultCashierInput();
+ if(section==="billing"){syncDefaultCashierInput();applyBillingLanguage();}
  if(section==="stock")loadStockReport();
  if(section==="salesReport")loadSalesReport();
 }
@@ -708,8 +866,9 @@ function loadStockReport(){
 }
 
 function loadBillProducts(){
+ const t = BILL_UI[getBillLang()];
  const select=document.getElementById("billProduct"),old=select.value;
- select.innerHTML='<option value="">Select Product</option>';
+ select.innerHTML=`<option value="">${t.selectProductOpt}</option>`;
  products.forEach(p=>{const option=document.createElement("option");option.value=p.id;option.textContent=p.name+" (Stock: "+p.stock+")";select.appendChild(option);});
  if(products.some(p=>p.id===old)){select.value=old;selectBillProduct();}
 }
@@ -729,13 +888,14 @@ function calculateItemTotal(){
 }
 
 function addToBill(){
+ const t = BILL_UI[getBillLang()];
  const id=document.getElementById("billProduct").value,p=products.find(x=>x.id===id);
  const qty=Number(document.getElementById("billQty").value),price=Number(document.getElementById("billPrice").value);
- if(!p){alert("Select a product");return;}
- if(!Number.isInteger(qty)||qty<=0){alert("Enter valid quantity");return;}
- if(!Number.isFinite(price)||price<0){alert("Enter valid selling price");return;}
+ if(!p){alert(t.alertSelectProduct);return;}
+ if(!Number.isInteger(qty)||qty<=0){alert(t.alertQty);return;}
+ if(!Number.isFinite(price)||price<0){alert(t.alertPrice);return;}
  const existing=cart.find(x=>x.id===id),already=existing?existing.qty:0;
- if(qty+already>p.stock){alert("Not enough stock. Available stock: "+p.stock);return;}
+ if(qty+already>p.stock){alert(t.alertStock+p.stock);return;}
  if(existing){existing.qty+=qty;existing.price=price;}
  else cart.push({id:id,qty:qty,price:price,description:p.description,name:p.name});
  lastCompletedBill=null;
@@ -758,8 +918,9 @@ function renderBill(){
 function removeBillItem(index){cart.splice(index,1);renderBill();}
 
 function clearBill(){
+ const t = BILL_UI[getBillLang()];
  if(!cart.length && !lastCompletedBill)return;
- if(confirm("Clear this bill?")){
+ if(confirm(t.alertClear)){
   cart=[];
   lastCompletedBill=null;
   document.getElementById("billCustomer").value="";
@@ -769,18 +930,19 @@ function clearBill(){
 }
 
 async function confirmSale(){
+ const t = BILL_UI[getBillLang()];
  if(!["admin","billing"].includes(currentRole)){alert("Staff login required.");return;}
  if(!db){alert("Database is not connected");return;}
  if(savingSale)return;
- if(!cart.length){alert("Bill is empty");return;}
- if(!confirm("Confirm this sale?"))return;
+ if(!cart.length){alert(t.alertEmpty);return;}
+ if(!confirm(t.alertConfirm))return;
  savingSale=true;
  document.getElementById("confirmSaleBtn").disabled=true;
- document.getElementById("billStatus").textContent="Saving sale...";
+ document.getElementById("billStatus").textContent=t.saving;
 
  const soldDate=new Date();
  const paymentMode=document.getElementById("billPaymentMode").value || "Cash";
- const customerName=document.getElementById("billCustomer").value.trim() || "Walk-in Customer";
+ const customerName=document.getElementById("billCustomer").value.trim() || t.customerPh;
  const cashierName=document.getElementById("billCashier").value.trim() || getDefaultCashierName();
  const itemsToSell=cart.map(x=>({...x}));
 
@@ -856,7 +1018,7 @@ async function confirmSale(){
 
   cart=[];renderBill();
   document.getElementById("billStatus").className="status ok";
-  document.getElementById("billStatus").textContent=`Sale saved! Receipt No: ${receiptNoSaved} | Bill ID: ${billIdSaved} | ${paymentMode}`;
+  document.getElementById("billStatus").textContent=`${t.savedPrefix}${receiptNoSaved} | ${t.billId}: ${billIdSaved} | ${paymentMode}`;
   document.getElementById("billCustomer").value="";
   document.getElementById("billProduct").value="";
   document.getElementById("availableStock").textContent="0";
@@ -1078,20 +1240,21 @@ function getPrintLogoMarkup(){
 }
 
 function printBill(){
+ const t = BILL_UI[getBillLang()];
  const sourceBill = cart.length
   ? {
       billId: "PREVIEW (Confirm Sale to save)",
       receiptNo: "RE-DRAFT",
       dateText: new Date().toLocaleString(),
       paymentMode: document.getElementById("billPaymentMode").value || "Cash",
-      customerName: document.getElementById("billCustomer").value.trim() || "Walk-in Customer",
+      customerName: document.getElementById("billCustomer").value.trim() || t.customerPh,
       cashierName: document.getElementById("billCashier").value.trim() || getDefaultCashierName(),
       items: cart
     }
   : lastCompletedBill;
 
  if(!sourceBill || !sourceBill.items || !sourceBill.items.length){
-  alert("No items in bill");
+  alert(t.alertNoPrint);
   return;
  }
 
@@ -1099,7 +1262,14 @@ function printBill(){
  const rows=sourceBill.items.map(item=>{
   const line=(Number(item.qty)||0)*(Number(item.price)||0);
   total+=line;
-  return `<tr><td>${escapeHTML(item.name)}</td><td>${item.qty}</td><td style="text-align:right">${money(item.price)}</td><td style="text-align:right">${money(line)}</td></tr>`;
+  const desc = item.description ? escapeHTML(item.description) : "-";
+  return `<tr>
+    <td>${escapeHTML(item.name)}</td>
+    <td>${desc}</td>
+    <td style="text-align:center">${item.qty}</td>
+    <td style="text-align:right">${money(item.price)}</td>
+    <td style="text-align:right">${money(line)}</td>
+  </tr>`;
  }).join("");
 
  const w=window.open("","_blank");
@@ -1117,21 +1287,27 @@ function printBill(){
   ${getPrintLogoMarkup()}
   <h2>DS SUPER MARKET</h2>
   <div class="meta">
-   <div><strong>Receipt No.:</strong> ${escapeHTML(sourceBill.receiptNo)}</div>
-   <div><strong>Date:</strong> ${escapeHTML(sourceBill.dateText)}</div>
-   <div><strong>Bill ID:</strong> ${escapeHTML(sourceBill.billId)}</div>
-   <div><strong>Payment Mode:</strong> ${escapeHTML(sourceBill.paymentMode)}</div>
-   <div><strong>Customer:</strong> ${escapeHTML(sourceBill.customerName)}</div>
-   <div><strong>Cashier:</strong> ${escapeHTML(sourceBill.cashierName)}</div>
+   <div><strong>${t.receiptNo}:</strong> ${escapeHTML(sourceBill.receiptNo)}</div>
+   <div><strong>${t.date}:</strong> ${escapeHTML(sourceBill.dateText)}</div>
+   <div><strong>${t.billId}:</strong> ${escapeHTML(sourceBill.billId)}</div>
+   <div><strong>${t.paymentMode}:</strong> ${escapeHTML(sourceBill.paymentMode)}</div>
+   <div><strong>${t.customerPrint}:</strong> ${escapeHTML(sourceBill.customerName)}</div>
+   <div><strong>${t.cashierPrint}:</strong> ${escapeHTML(sourceBill.cashierName)}</div>
   </div>
   <table>
-   <tr><th>Product</th><th>Qty</th><th style="text-align:right">Price</th><th style="text-align:right">Total</th></tr>
+   <tr>
+    <th>${t.thProduct}</th>
+    <th>${t.thDesc}</th>
+    <th style="text-align:center">${t.thQty}</th>
+    <th style="text-align:right">${t.thPrice}</th>
+    <th style="text-align:right">${t.thTotal}</th>
+   </tr>
    ${rows}
   </table>
-  <h3 class="total">Grand Total: ${money(sourceBill.grandTotal || total)}</h3>
+  <h3 class="total">${t.grandTotal}: ${money(sourceBill.grandTotal || total)}</h3>
   <div class="footer">
-   <strong>Thank you!</strong><br>
-   Return / Exchange: 7 நாட்களுக்குள் அசல் பில் (Bill ID / Receipt No.) மற்றும் சேதமில்லாத பொருளுடன் மாற்றிக்கொள்ளலாம். திறக்கப்பட்ட/சேதமடைந்த பொருட்களுக்கு மாற்றீடு இல்லை.
+   <strong>${t.thanks}</strong><br>
+   ${t.policy}
   </div>
  </body></html>`);
  w.document.close();w.focus();w.print();
@@ -1541,6 +1717,7 @@ function completeLogin(user, role) {
   document.getElementById("loginStatus").textContent = "";
   document.getElementById("otpStatus").textContent = "";
   syncDefaultCashierInput();
+  applyBillingLanguage();
   applyRoleAccess();
   startDatabase();
 }
@@ -1714,6 +1891,7 @@ window.addEventListener("error",function(e){
  document.getElementById("connectionStatus").textContent="JavaScript Error: "+e.message;
 });
 
+applyBillingLanguage();
 initializeFirebase();
 </script>
 </body>
