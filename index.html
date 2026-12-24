@@ -59,7 +59,8 @@ th{background:#123c69;color:white}
 #scannerReader canvas{max-width:100%}
 .login-step{display:none}
 .login-step.active{display:block}
-@media(min-width:700px){.summary{grid-template-columns:repeat(4,1fr)}}
+.bill-meta-grid{display:grid;grid-template-columns:1fr;gap:8px}
+@media(min-width:700px){.summary{grid-template-columns:repeat(4,1fr)}.bill-meta-grid{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:380px){
  nav button{font-size:10px;padding:10px 2px}
  .periods button{font-size:11px}
@@ -139,7 +140,6 @@ th{background:#123c69;color:white}
     </div>
     <h3 style="text-align:center;font-weight:normal;font-size:15px;margin-bottom:16px">Secure Login</h3>
 
-    <!-- Step 1: Username/Email & Password -->
     <div id="loginStepCredentials" class="login-step active">
       <label for="loginUsername">Username or Email</label>
       <input id="loginUsername" autocomplete="username" placeholder="admin, billing, or email">
@@ -157,7 +157,6 @@ th{background:#123c69;color:white}
       <p id="loginStatus" class="status"></p>
     </div>
 
-    <!-- Step 2: 6-digit OTP Verification -->
     <div id="loginStepOtp" class="login-step">
       <div class="badge" id="otpSentTo"></div>
       <label for="otpInput">6-Digit OTP Code</label>
@@ -315,6 +314,25 @@ th{background:#123c69;color:white}
 <h3>NEW BILL</h3>
 <button class="action blue" type="button" onclick="startScanner('billing')">SCAN PRODUCT BARCODE</button>
 
+<div class="bill-meta-grid">
+  <div>
+    <label for="billCustomer">Customer Name</label>
+    <input id="billCustomer" placeholder="Walk-in Customer">
+  </div>
+  <div>
+    <label for="billCashier">Cashier Name</label>
+    <input id="billCashier" placeholder="Counter 1 / Cashier">
+  </div>
+  <div>
+    <label for="billPaymentMode">Payment Mode</label>
+    <select id="billPaymentMode">
+      <option value="Cash">Cash</option>
+      <option value="Card">Card</option>
+      <option value="Online">Online</option>
+    </select>
+  </div>
+</div>
+
 <label>Select Product</label>
 <select id="billProduct" onchange="selectBillProduct()">
 <option value="">Select Product</option>
@@ -368,7 +386,10 @@ th{background:#123c69;color:white}
 <button class="action blue" onclick="downloadSalesExcel()">DOWNLOAD SALES EXCEL</button>
 <div class="tablewrap">
 <table>
-<thead><tr><th>Date</th><th>Bill ID</th><th>Selling Total</th><th>Purchase Cost</th><th>Profit</th><th>Items</th></tr></thead>
+<thead><tr>
+<th>Date</th><th>Receipt No.</th><th>Bill ID</th><th>Payment</th>
+<th>Selling Total</th><th>Purchase Cost</th><th>Profit</th><th>Items</th>
+</tr></thead>
 <tbody id="salesTable"></tbody>
 </table>
 </div>
@@ -411,6 +432,7 @@ let unsubscribeSales = null;
 let products = [];
 let sales = [];
 let cart = [];
+let lastCompletedBill = null;
 let currentPeriod = "today";
 let productsLoaded = false;
 let salesLoaded = false;
@@ -429,6 +451,25 @@ function getField(data,names,defaultValue){
   if(data[name]!==undefined && data[name]!==null && data[name]!=="") return data[name];
  }
  return defaultValue;
+}
+
+function buildReceiptNo(docId, dateObj){
+ const d = dateObj instanceof Date && !isNaN(dateObj.getTime()) ? dateObj : new Date();
+ const y = d.getFullYear();
+ const m = String(d.getMonth()+1).padStart(2,"0");
+ const day = String(d.getDate()).padStart(2,"0");
+ const suffix = String(docId || Math.random().toString(36).slice(2,8)).slice(0,6).toUpperCase();
+ return `RCP-${y}${m}${day}-${suffix}`;
+}
+
+function getDefaultCashierName(){
+ if(currentUser && currentUser.email) return currentUser.email;
+ return currentRole ? `Counter (${currentRole})` : "Counter 1";
+}
+
+function syncDefaultCashierInput(){
+ const el = document.getElementById("billCashier");
+ if(el && !el.value.trim()) el.value = getDefaultCashierName();
 }
 
 function makeProduct(id,x){
@@ -456,6 +497,7 @@ function showSection(section){
  target.classList.add("active");
  const ids={add:"btnAdd",stock:"btnStock",billing:"btnBill",salesReport:"btnSales"};
  document.getElementById(ids[section]).classList.add("active");
+ if(section==="billing")syncDefaultCashierInput();
  if(section==="stock")loadStockReport();
  if(section==="salesReport")loadSalesReport();
 }
@@ -574,6 +616,7 @@ function addToBill(){
  if(qty+already>p.stock){alert("Not enough stock. Available stock: "+p.stock);return;}
  if(existing){existing.qty+=qty;existing.price=price;}
  else cart.push({id:id,qty:qty,price:price,description:p.description,name:p.name});
+ lastCompletedBill=null;
  renderBill();
  document.getElementById("billQty").value=1;
  calculateItemTotal();
@@ -593,8 +636,14 @@ function renderBill(){
 function removeBillItem(index){cart.splice(index,1);renderBill();}
 
 function clearBill(){
- if(!cart.length)return;
- if(confirm("Clear this bill?")){cart=[];renderBill();document.getElementById("billStatus").textContent="";}
+ if(!cart.length && !lastCompletedBill)return;
+ if(confirm("Clear this bill?")){
+  cart=[];
+  lastCompletedBill=null;
+  document.getElementById("billCustomer").value="";
+  renderBill();
+  document.getElementById("billStatus").textContent="";
+ }
 }
 
 async function confirmSale(){
@@ -606,8 +655,17 @@ async function confirmSale(){
  savingSale=true;
  document.getElementById("confirmSaleBtn").disabled=true;
  document.getElementById("billStatus").textContent="Saving sale...";
- const saleRef=db.collection("sales").doc(),itemsToSell=cart.map(x=>({...x}));
+
+ const saleRef=db.collection("sales").doc();
+ const soldDate=new Date();
+ const receiptNo=buildReceiptNo(saleRef.id,soldDate);
+ const paymentMode=document.getElementById("billPaymentMode").value || "Cash";
+ const customerName=document.getElementById("billCustomer").value.trim() || "Walk-in Customer";
+ const cashierName=document.getElementById("billCashier").value.trim() || getDefaultCashierName();
+ const itemsToSell=cart.map(x=>({...x}));
+
  try{
+  let grandTotalSaved=0;
   await db.runTransaction(async transaction=>{
    let grand=0,totalPurchaseCost=0,totalProfit=0;
    const savedItems=[],updates=[];
@@ -627,22 +685,45 @@ async function confirmSale(){
     });
     updates.push({ref:ref,newStock:currentStock-item.qty});
    }
+   grandTotalSaved=grand;
    updates.forEach(update=>transaction.update(update.ref,{Stock:update.newStock}));
    transaction.set(saleRef,{
+    BillId:saleRef.id,
+    ReceiptNo:receiptNo,
+    PaymentMode:paymentMode,
+    CustomerName:customerName,
+    CashierName:cashierName,
     Items:savedItems,GrandTotal:grand,TotalPurchaseCost:totalPurchaseCost,
     TotalProfit:totalProfit,SoldAt:firebase.firestore.FieldValue.serverTimestamp(),
     CreatedBy:currentUser?currentUser.uid:""
    });
   });
+
+  lastCompletedBill={
+   billId:saleRef.id,
+   receiptNo:receiptNo,
+   dateText:soldDate.toLocaleString(),
+   paymentMode:paymentMode,
+   customerName:customerName,
+   cashierName:cashierName,
+   items:itemsToSell,
+   grandTotal:grandTotalSaved
+  };
+
   cart=[];renderBill();
-  document.getElementById("billStatus").textContent="Sale saved successfully!";
+  document.getElementById("billStatus").className="status ok";
+  document.getElementById("billStatus").textContent=`Sale saved! Receipt No: ${receiptNo} | Bill ID: ${saleRef.id} | ${paymentMode}`;
+  document.getElementById("billCustomer").value="";
   document.getElementById("billProduct").value="";
   document.getElementById("availableStock").textContent="0";
   document.getElementById("billDescription").value="";
   document.getElementById("billPrice").value="";
   document.getElementById("billQty").value="1";
   document.getElementById("itemTotal").textContent="0.00";
- }catch(e){document.getElementById("billStatus").textContent="Sale error: "+e.message;}
+ }catch(e){
+  document.getElementById("billStatus").className="status err";
+  document.getElementById("billStatus").textContent="Sale error: "+e.message;
+ }
  finally{savingSale=false;document.getElementById("confirmSaleBtn").disabled=false;}
 }
 
@@ -703,12 +784,62 @@ function getPrintLogoMarkup(){
 }
 
 function printBill(){
- if(!cart.length){alert("No items in bill");return;}
+ const sourceBill = cart.length
+  ? {
+      billId: "PREVIEW (Confirm Sale to save)",
+      receiptNo: buildReceiptNo("DRAFT", new Date()),
+      dateText: new Date().toLocaleString(),
+      paymentMode: document.getElementById("billPaymentMode").value || "Cash",
+      customerName: document.getElementById("billCustomer").value.trim() || "Walk-in Customer",
+      cashierName: document.getElementById("billCashier").value.trim() || getDefaultCashierName(),
+      items: cart
+    }
+  : lastCompletedBill;
+
+ if(!sourceBill || !sourceBill.items || !sourceBill.items.length){
+  alert("No items in bill");
+  return;
+ }
+
  let total=0;
- const rows=cart.map(item=>{const line=item.qty*item.price;total+=line;return `<tr><td>${escapeHTML(item.name)}</td><td>${item.qty}</td><td>${money(item.price)}</td><td>${money(line)}</td></tr>`;}).join("");
+ const rows=sourceBill.items.map(item=>{
+  const line=(Number(item.qty)||0)*(Number(item.price)||0);
+  total+=line;
+  return `<tr><td>${escapeHTML(item.name)}</td><td>${item.qty}</td><td style="text-align:right">${money(item.price)}</td><td style="text-align:right">${money(line)}</td></tr>`;
+ }).join("");
+
  const w=window.open("","_blank");
  if(!w){alert("Allow pop-ups to print");return;}
- w.document.write(`<html><head><title>DS SUPER MARKET BILL</title><style>body{font-family:Arial;padding:20px}h2{text-align:center;margin:4px 0}table{width:100%;border-collapse:collapse}td,th{border:1px solid #777;padding:8px;text-align:left}</style></head><body>${getPrintLogoMarkup()}<h2>DS SUPER MARKET</h2><p>Date: ${new Date().toLocaleString()}</p><table><tr><th>Product</th><th>Qty</th><th>Price</th><th>Total</th></tr>${rows}</table><h3>Grand Total: ${money(total)}</h3><p>Thank you!</p></body></html>`);
+ w.document.write(`<html><head><title>DS SUPER MARKET BILL</title><style>
+  body{font-family:Arial,sans-serif;padding:20px;color:#111}
+  h2{text-align:center;margin:4px 0 12px}
+  .meta{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px;font-size:13px;border-top:1px solid #ccc;border-bottom:1px solid #ccc;padding:10px 0;margin-bottom:14px;word-break:break-word}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  td,th{border:1px solid #777;padding:8px;text-align:left}
+  th{background:#f2f4f8}
+  .total{text-align:right;margin:14px 0;font-size:17px}
+  .footer{margin-top:14px;padding-top:10px;border-top:1px dashed #777;font-size:12px;line-height:1.5}
+ </style></head><body>
+  ${getPrintLogoMarkup()}
+  <h2>DS SUPER MARKET</h2>
+  <div class="meta">
+   <div><strong>Receipt No.:</strong> ${escapeHTML(sourceBill.receiptNo)}</div>
+   <div><strong>Date:</strong> ${escapeHTML(sourceBill.dateText)}</div>
+   <div><strong>Bill ID:</strong> ${escapeHTML(sourceBill.billId)}</div>
+   <div><strong>Payment Mode:</strong> ${escapeHTML(sourceBill.paymentMode)}</div>
+   <div><strong>Customer:</strong> ${escapeHTML(sourceBill.customerName)}</div>
+   <div><strong>Cashier:</strong> ${escapeHTML(sourceBill.cashierName)}</div>
+  </div>
+  <table>
+   <tr><th>Product</th><th>Qty</th><th style="text-align:right">Price</th><th style="text-align:right">Total</th></tr>
+   ${rows}
+  </table>
+  <h3 class="total">Grand Total: ${money(sourceBill.grandTotal || total)}</h3>
+  <div class="footer">
+   <strong>Thank you!</strong><br>
+   Return / Exchange: 7 நாட்களுக்குள் அசல் பில் (Bill ID / Receipt No.) மற்றும் சேதமில்லாத பொருளுடன் மாற்றிக்கொள்ளலாம். திறக்கப்பட்ட/சேதமடைந்த பொருட்களுக்கு மாற்றீடு இல்லை.
+  </div>
+ </body></html>`);
  w.document.close();w.focus();w.print();
 }
 
@@ -764,7 +895,10 @@ function loadSalesReport(){
   if(s.TotalPurchaseCost!==undefined&&s.TotalProfit!==undefined){cost=Number(s.TotalPurchaseCost)||0;saleProfit=Number(s.TotalProfit)||0;costKnown=true;}
   items+=qtyCount;
   if(costKnown){purchase+=cost;profit+=saleProfit;}else missingCost=true;
-  rows.push({date:getSaleDate(s)?.toLocaleString()||"",id:s.id,selling:saleTotal,purchase:costKnown?cost:null,profit:costKnown?saleProfit:null,items:qtyCount});
+  const saleDate=getSaleDate(s);
+  const receiptNo=String(getField(s,["ReceiptNo","receiptNo"],buildReceiptNo(s.id,saleDate)));
+  const paymentMode=String(getField(s,["PaymentMode","paymentMode"],"Cash"));
+  rows.push({date:saleDate?.toLocaleString()||"",receiptNo,id:s.id,paymentMode,selling:saleTotal,purchase:costKnown?cost:null,profit:costKnown?saleProfit:null,items:qtyCount});
  });
  document.getElementById("reportSelling").textContent=money(selling);
  document.getElementById("reportPurchase").textContent=missingCost?money(purchase)+"*":money(purchase);
@@ -772,8 +906,8 @@ function loadSalesReport(){
  document.getElementById("reportBills").textContent=filtered.length;
  document.getElementById("reportItems").textContent=items;
  document.getElementById("salesStatus").textContent=missingCost?"* Old bills without Purchase Price are excluded from purchase cost and profit totals.":"All displayed bills have purchase cost records.";
- document.getElementById("salesTable").innerHTML=rows.map(r=>`<tr><td>${escapeHTML(r.date)}</td><td>${escapeHTML(r.id)}</td><td>${money(r.selling)}</td><td>${r.purchase===null?"Not recorded":money(r.purchase)}</td><td>${r.profit===null?"Not recorded":money(r.profit)}</td><td>${r.items}</td></tr>`).join("");
- if(!rows.length)document.getElementById("salesTable").innerHTML='<tr><td colspan="6">No sales found for this period.</td></tr>';
+ document.getElementById("salesTable").innerHTML=rows.map(r=>`<tr><td>${escapeHTML(r.date)}</td><td>${escapeHTML(r.receiptNo)}</td><td>${escapeHTML(r.id)}</td><td>${escapeHTML(r.paymentMode)}</td><td>${money(r.selling)}</td><td>${r.purchase===null?"Not recorded":money(r.purchase)}</td><td>${r.profit===null?"Not recorded":money(r.profit)}</td><td>${r.items}</td></tr>`).join("");
+ if(!rows.length)document.getElementById("salesTable").innerHTML='<tr><td colspan="8">No sales found for this period.</td></tr>';
 }
 
 function downloadStockExcel(){
@@ -793,6 +927,7 @@ function downloadSalesExcel(){
  const range=getPeriodRange(currentPeriod);
  const filtered=sales.filter(s=>{const d=getSaleDate(s);return d&&d>=range.start&&d<range.end;});
  const data=filtered.map(s=>{
+  const d=getSaleDate(s);
   const its=getSaleItems(s);let cost=0,profit=0,known=true,qty=0;
   its.forEach(i=>{
    const q=Number(getField(i,["Quantity","quantity","Qty","qty"],0))||0;
@@ -801,7 +936,18 @@ function downloadSalesExcel(){
    if(pp===null)known=false;else{cost+=Number(pp)*q;profit+=(price-Number(pp))*q;}
   });
   if(s.TotalPurchaseCost!==undefined&&s.TotalProfit!==undefined){cost=Number(s.TotalPurchaseCost)||0;profit=Number(s.TotalProfit)||0;known=true;}
-  return {Date:getSaleDate(s)?.toLocaleString()||"",BillID:s.id,SellingTotal:Number(getField(s,["GrandTotal","grandTotal","Total"],0))||0,PurchaseCost:known?cost:"Not recorded",Profit:known?profit:"Not recorded",Items:qty};
+  return {
+   Date:d?.toLocaleString()||"",
+   ReceiptNo:String(getField(s,["ReceiptNo","receiptNo"],buildReceiptNo(s.id,d))),
+   BillID:s.id,
+   PaymentMode:String(getField(s,["PaymentMode","paymentMode"],"Cash")),
+   CustomerName:String(getField(s,["CustomerName","customerName"],"Walk-in Customer")),
+   CashierName:String(getField(s,["CashierName","cashierName"],"")),
+   SellingTotal:Number(getField(s,["GrandTotal","grandTotal","Total"],0))||0,
+   PurchaseCost:known?cost:"Not recorded",
+   Profit:known?profit:"Not recorded",
+   Items:qty
+  };
  });
  const ws=XLSX.utils.json_to_sheet(data),wb=XLSX.utils.book_new();
  XLSX.utils.book_append_sheet(wb,ws,"Sales Report");
@@ -995,6 +1141,7 @@ function completeLogin(user, role) {
   document.getElementById("logoutBtn").style.display = "inline-block";
   document.getElementById("loginStatus").textContent = "";
   document.getElementById("otpStatus").textContent = "";
+  syncDefaultCashierInput();
   applyRoleAccess();
   startDatabase();
 }
