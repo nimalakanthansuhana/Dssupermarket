@@ -413,7 +413,7 @@ th{background:#123c69;color:white}
 <thead><tr>
 <th>Date</th><th>Receipt No.</th><th>Bill ID</th><th>Payment</th>
 <th>Items (Description)</th><th>Price</th>
-<th>Selling Total</th><th>Purchase Cost</th><th>Profit</th><th>Items</th><th>Return</th>
+<th>Selling Total</th><th>Purchase Cost</th><th>Profit</th><th>Items</th><th>Print</th><th>Return</th>
 </tr></thead>
 <tbody id="salesTable"></tbody>
 </table>
@@ -669,7 +669,9 @@ const STOCK_UI = {
 
 function getBillLang(){
  const el = document.getElementById("billPrintLang");
- return (el && el.value === "ta") ? "ta" : "en";
+ const saved = localStorage.getItem("ds_lang");
+ if(el && (el.value === "ta" || el.value === "en")) return el.value;
+ return saved === "ta" ? "ta" : "en";
 }
 
 function applyBillingLanguage(){
@@ -731,7 +733,10 @@ function applyStockLanguage(){
 }
 
 function applyAppLanguage(){
- const isTa = getBillLang() === "ta";
+ const sel = document.getElementById("billPrintLang");
+ const lang = sel ? sel.value : getBillLang();
+ localStorage.setItem("ds_lang", lang);
+ const isTa = lang === "ta";
  document.getElementById("btnAdd").textContent = isTa ? "பொருட்கள் சேர்" : "ADD PRODUCTS";
  document.getElementById("btnStock").textContent = isTa ? "இருப்பு அறிக்கை" : "STOCK REPORT";
  document.getElementById("btnBill").textContent = isTa ? "பில்லிங்" : "BILLING";
@@ -1357,20 +1362,8 @@ function getPrintLogoMarkup(){
  </svg>`;
 }
 
-function printBill(){
+function renderPrintDocument(sourceBill){
  const t = BILL_UI[getBillLang()];
- const sourceBill = cart.length
-  ? {
-      billId: "PREVIEW (Confirm Sale to save)",
-      receiptNo: "RE-DRAFT",
-      dateText: new Date().toLocaleString(),
-      paymentMode: document.getElementById("billPaymentMode").value || "Cash",
-      customerName: document.getElementById("billCustomer").value.trim() || t.customerPh,
-      cashierName: document.getElementById("billCashier").value.trim() || getDefaultCashierName(),
-      items: cart
-    }
-  : lastCompletedBill;
-
  if(!sourceBill || !sourceBill.items || !sourceBill.items.length){
   alert(t.alertNoPrint);
   return;
@@ -1429,6 +1422,47 @@ function printBill(){
   </div>
  </body></html>`);
  w.document.close();w.focus();w.print();
+}
+
+function printBill(){
+ const t = BILL_UI[getBillLang()];
+ const sourceBill = (!cart.length && lastCompletedBill)
+  ? lastCompletedBill
+  : cart.length
+    ? {
+        billId: "PREVIEW (Confirm Sale to save)",
+        receiptNo: "RE-DRAFT",
+        dateText: new Date().toLocaleString(),
+        paymentMode: document.getElementById("billPaymentMode").value || "Cash",
+        customerName: document.getElementById("billCustomer").value.trim() || t.customerPh,
+        cashierName: document.getElementById("billCashier").value.trim() || getDefaultCashierName(),
+        items: cart
+      }
+    : null;
+ renderPrintDocument(sourceBill);
+}
+
+function printSavedSale(saleId){
+ const t = BILL_UI[getBillLang()];
+ const sale = sales.find(s => s.id === saleId);
+ if(!sale){ alert("Bill not found."); return; }
+ const d = getSaleDate(sale);
+ const items = getSaleItems(sale).map(i => ({
+  name: getField(i, ["ProductName","Name","name"], "Item"),
+  description: getField(i, ["Description","description"], ""),
+  qty: Number(getField(i, ["Quantity","quantity","Qty","qty"], 0)) || 0,
+  price: Number(getField(i, ["Price","price"], 0)) || 0
+ }));
+ renderPrintDocument({
+  billId: String(getField(sale, ["BillId","billId"], sale.id)),
+  receiptNo: String(getField(sale, ["ReceiptNo","receiptNo"], buildReceiptNo(sale.id, d))),
+  dateText: d ? d.toLocaleString() : "",
+  paymentMode: String(getField(sale, ["PaymentMode","paymentMode"], "Cash")),
+  customerName: String(getField(sale, ["CustomerName","customerName"], t.customerPh)),
+  cashierName: String(getField(sale, ["CashierName","cashierName"], getDefaultCashierName())),
+  items,
+  grandTotal: Number(getField(sale, ["GrandTotal","grandTotal","Total"], 0)) || 0
+ });
 }
 
 function getSaleDate(sale){
@@ -1518,15 +1552,40 @@ function loadSalesReport(){
  document.getElementById("reportBills").textContent=filtered.length;
  document.getElementById("reportItems").textContent=items;
  document.getElementById("salesStatus").textContent=missingCost?"* Old bills without Purchase Price are excluded from purchase cost and profit totals.":"All displayed bills have purchase cost records.";
- document.getElementById("salesTable").innerHTML=rows.map(r=>`<tr><td>${escapeHTML(r.date)}</td><td>${escapeHTML(r.receiptNo)}</td><td>${escapeHTML(r.id)}</td><td>${escapeHTML(r.paymentMode)}</td><td style="min-width:200px">${escapeHTML(r.itemDescription)}</td><td style="min-width:90px">${escapeHTML(r.itemPrice)}</td><td>${money(r.selling)}</td><td>${r.purchase===null?"Not recorded":money(r.purchase)}</td><td>${r.profit===null?"Not recorded":money(r.profit)}</td><td>${r.items}</td><td><button class="action blue" onclick="returnSale('${escapeHTML(r.id)}')">Return</button></td></tr>`).join("");
- if(!rows.length)document.getElementById("salesTable").innerHTML='<tr><td colspan="11">No sales found for this period.</td></tr>';
+ document.getElementById("salesTable").innerHTML=rows.map(r=>`<tr><td>${escapeHTML(r.date)}</td><td>${escapeHTML(r.receiptNo)}</td><td>${escapeHTML(r.id)}</td><td>${escapeHTML(r.paymentMode)}</td><td style="min-width:200px">${escapeHTML(r.itemDescription)}</td><td style="min-width:90px">${escapeHTML(r.itemPrice)}</td><td>${money(r.selling)}</td><td>${r.purchase===null?"Not recorded":money(r.purchase)}</td><td>${r.profit===null?"Not recorded":money(r.profit)}</td><td>${r.items}</td><td><button class="action" onclick="printSavedSale('${escapeHTML(r.id)}')">Print</button></td><td><button class="action blue" onclick="returnSale('${escapeHTML(r.id)}')">Return</button></td></tr>`).join("");
+ if(!rows.length)document.getElementById("salesTable").innerHTML='<tr><td colspan="12">No sales found for this period.</td></tr>';
 }
 
 function downloadStockExcel(){
  if(currentRole !== "admin"){alert("Admin access only.");return;}
  if(typeof XLSX==="undefined"){alert("Excel library not loaded. Check internet.");return;}
  if(!products.length){alert("No products found");return;}
- const data=products.map(p=>({Product:p.name,Code:p.code,Description:p.description,Barcode:p.barcode,PurchasePrice:num(p.purchase),SellingPrice:num(p.price),Expiry:p.expiry,Location:p.location,Stock:p.stock,StockValue:num(p.stock*p.purchase),Status:p.stock<=p.limit?"LOW STOCK":"OK"}));
+ const isTa = getBillLang() === "ta";
+ const data = products.map(p => isTa ? ({
+  "பொருள்": p.name,
+  "குறியீடு": p.code,
+  "விவரம்": p.description,
+  "பார்கோடு": p.barcode,
+  "கொள்முதல் விலை": num(p.purchase),
+  "விற்பனை விலை": num(p.price),
+  "காலாவதி தேதி": p.expiry,
+  "இடம்": p.location,
+  "இருப்பு": p.stock,
+  "இருப்பு மதிப்பு": num(p.stock * p.purchase),
+  "நிலை": p.stock <= p.limit ? "குறைந்த இருப்பு" : "சரி"
+ }) : ({
+  Product: p.name,
+  Code: p.code,
+  Description: p.description,
+  Barcode: p.barcode,
+  PurchasePrice: num(p.purchase),
+  SellingPrice: num(p.price),
+  Expiry: p.expiry,
+  Location: p.location,
+  Stock: p.stock,
+  StockValue: num(p.stock * p.purchase),
+  Status: p.stock <= p.limit ? "LOW STOCK" : "OK"
+ }));
  const ws=XLSX.utils.json_to_sheet(data),wb=XLSX.utils.book_new();
  XLSX.utils.book_append_sheet(wb,ws,"Stock Report");
  XLSX.writeFile(wb,"DS-Super-Market-Stock.xlsx");
@@ -2009,6 +2068,10 @@ window.addEventListener("error",function(e){
  document.getElementById("connectionStatus").textContent="JavaScript Error: "+e.message;
 });
 
+const savedLang = localStorage.getItem("ds_lang");
+if(savedLang && document.getElementById("billPrintLang")){
+ document.getElementById("billPrintLang").value = savedLang;
+}
 applyAppLanguage();
 initializeFirebase();
 </script>
